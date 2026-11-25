@@ -50,6 +50,7 @@ import com.github.damontecres.wholphin.util.FireTvFelAnalyticsListener
 import com.github.damontecres.wholphin.util.FireTvFelCodecAdapterFactory
 import com.github.damontecres.wholphin.util.HdmiReconnectAudioSink
 import com.github.damontecres.wholphin.util.Hdr10PlusMaskingFilter
+import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -59,6 +60,7 @@ import io.github.peerless2012.ass.media.factory.AssRenderersFactory
 import io.github.peerless2012.ass.media.kt.withAssMkvSupport
 import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import timber.log.Timber
@@ -84,6 +86,7 @@ class PlayerFactory
         suspend fun createVideoPlayer(
             backend: PlayerBackend,
             appPreferences: AppPreferences,
+            nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
         ): PlayerCreation {
             val prefs = appPreferences.playbackPreferences
             withContext(WholphinDispatchers.Main) {
@@ -144,6 +147,7 @@ class PlayerFactory
                                 decodeAv1,
                                 preferDolbyVision,
                                 convertDolbyVisionProfile7,
+                                nativeP7Track,
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -329,6 +333,7 @@ class WholphinRenderersFactory(
     private val av1Enabled: Boolean,
     private val preferDolbyVisionOverHdr10Plus: Boolean = false,
     private val convertDolbyVisionProfile7: Boolean = false,
+    private val nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
 ) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(
         context: Context,
@@ -383,7 +388,7 @@ class WholphinRenderersFactory(
         var videoRendererBuilder =
             MediaCodecVideoRenderer
                 .Builder(context)
-                .setCodecAdapterFactory(FireTvFelCodecAdapterFactory(videoCodecAdapterFactory))
+                .setCodecAdapterFactory(FireTvFelCodecAdapterFactory(videoCodecAdapterFactory, nativeP7Track))
                 .setMediaCodecSelector(mediaCodecSelector)
                 .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
                 .setEnableDecoderFallback(enableDecoderFallback)

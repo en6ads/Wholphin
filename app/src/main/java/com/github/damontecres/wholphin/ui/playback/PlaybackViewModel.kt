@@ -69,6 +69,7 @@ import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.PlaybackItemState
 import com.github.damontecres.wholphin.util.TrackActivityPlaybackListener
 import com.github.damontecres.wholphin.util.WholphinDispatchers
@@ -261,14 +262,16 @@ class PlaybackViewModel
                     disconnectPlayer()
                 }
 
+                val nativeP7Track = MutableStateFlow<NativeP7Track?>(null)
                 val playerCreation =
                     playerFactory.createVideoPlayer(
                         playerBackend,
                         preferences.appPreferences,
+                        nativeP7Track,
                     )
                 this.player = playerCreation.player
                 currentPlayer.update {
-                    PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler)
+                    PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler, nativeP7Track)
                 }
                 configurePlayer()
             }

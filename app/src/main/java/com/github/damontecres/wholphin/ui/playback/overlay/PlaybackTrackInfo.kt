@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +38,10 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.ifElse
+import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.TrackSupport
+import com.github.damontecres.wholphin.util.TrackType
+import timber.log.Timber
 
 /**
  * Debug info about the current playback tracks
@@ -45,6 +49,7 @@ import com.github.damontecres.wholphin.util.TrackSupport
 @Composable
 fun PlaybackTrackInfo(
     trackSupport: List<TrackSupport>,
+    nativeP7Track: NativeP7Track? = null,
     modifier: Modifier = Modifier,
     textStyle: TextStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
 ) {
@@ -103,6 +108,7 @@ fun PlaybackTrackInfo(
             itemsIndexed(tracks) { index, track ->
                 ProvideTextStyle(textStyle) {
                     TrackSupportRow(
+                        nativeP7Track = nativeP7Track,
                         track = track,
                         selectedWeight = selectedWeight,
                         weights = weights,
@@ -165,11 +171,18 @@ fun PlaybackTrackInfo(
 
 @Composable
 fun TrackSupportRow(
+    nativeP7Track: NativeP7Track?,
     track: TrackSupport,
     selectedWeight: Float,
     weights: List<Float>,
     modifier: Modifier = Modifier,
 ) {
+    val supportLabel = track.debugSupportLabel(nativeP7Track)
+    if (track.selected && track.type == TrackType.VIDEO) {
+        LaunchedEffect(track.format, supportLabel) {
+            Timber.i("Debug video track %s: %s (Media3: %s)", track.codecs, supportLabel, track.supported)
+        }
+    }
     Surface(
         onClick = {},
         modifier = modifier,
@@ -194,7 +207,7 @@ fun TrackSupportRow(
                     track.id ?: "",
                     track.type.name,
                     track.codecs ?: "",
-                    track.supported.name,
+                    supportLabel,
                     track.labels.joinToString(", "),
                 )
             Box(

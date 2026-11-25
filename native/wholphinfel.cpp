@@ -83,7 +83,7 @@ Java_com_github_damontecres_wholphin_util_FireTvFel_nativePrepare(
   s->pending = true;
   return static_cast<jint>(outSize);
 }
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jint JNICALL
 Java_com_github_damontecres_wholphin_util_FireTvFel_nativeCommit(JNIEnv *,
                                                                  jobject,
                                                                  jlong ptr,
@@ -93,6 +93,9 @@ Java_com_github_damontecres_wholphin_util_FireTvFel_nativeCommit(JNIEnv *,
     dvfp_commit(s->fel, pts);
     s->pending = false;
   }
+  if (!s || !s->classified)
+    return 0;
+  return s->fel ? DVFP_EL_FEL : DVFP_EL_MEL;
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_github_damontecres_wholphin_util_FireTvFel_nativeFlush(JNIEnv *,

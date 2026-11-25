@@ -490,6 +490,7 @@ fun PlaybackPageContent(
                 onClickPlaybackDialogType = { playbackDialog = it },
                 onSeekBarChange = seekBarState::onValueChange,
                 showDebugInfo = showDebugInfo,
+                nativeP7Track = playerInstance.nativeP7Track.collectAsState().value,
                 currentPlayback = state.currentPlayback,
                 chapters = state.currentMediaInfo.chapters,
                 trickplayInfo = state.currentMediaInfo.trickPlayInfo,

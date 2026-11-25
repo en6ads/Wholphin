@@ -22,6 +22,17 @@ data class TrackSupport(
     val codecs: String?,
     val format: Format,
 ) {
+    fun debugSupportLabel(active: NativeP7Track?): String {
+        if (active != null && selected && type == TrackType.VIDEO &&
+            (supported == TrackSupportReason.EXCEEDS_CAPABILITIES || supported == TrackSupportReason.HANDLED) &&
+            DolbyVisionProfile7Conversion.isProfile7(format) && format.drmInitData == null &&
+            active.format.id == format.id && active.format.codecs == format.codecs
+        ) {
+            return "Native P7 ${active.layer}"
+        }
+        return supported.name
+    }
+
     @OptIn(UnstableApi::class)
     fun displayString(context: Context): String =
         if (labels.isNotEmpty()) {
@@ -161,7 +172,7 @@ fun checkForSupport(tracks: Tracks): List<TrackSupport> =
                         format.id,
                         type,
                         reason,
-                        it.isSelected,
+                        it.isTrackSelected(i),
                         labels,
                         format.codecs,
                         format,

@@ -59,6 +59,7 @@ import com.github.damontecres.wholphin.ui.playback.AnalyticsState
 import com.github.damontecres.wholphin.ui.playback.ControllerViewState
 import com.github.damontecres.wholphin.ui.playback.CurrentPlayback
 import com.github.damontecres.wholphin.ui.playback.PlaybackDialogType
+import com.github.damontecres.wholphin.util.NativeP7Track
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.TrickplayInfoDto
@@ -89,6 +90,7 @@ fun PlaybackOverlay(
     currentSegment: MediaSegmentDto?,
     analyticsState: AnalyticsState,
     queue: List<PlaylistItem>,
+    nativeP7Track: NativeP7Track? = null,
     modifier: Modifier = Modifier,
     trickplayInfo: TrickplayInfoDto? = null,
     trickplayUrlFor: (Int) -> String? = { null },
@@ -343,6 +345,7 @@ fun PlaybackOverlay(
                     controllerHeight,
                 ) { configuration.screenHeightDp.dp - controllerHeight }
             PlaybackDebugOverlay(
+                nativeP7Track = nativeP7Track,
                 analyticsState = analyticsState,
                 currentPlayback = currentPlayback,
                 modifier =

@@ -33,6 +33,7 @@ import com.github.damontecres.wholphin.ui.letNotEmpty
 import com.github.damontecres.wholphin.ui.playback.AnalyticsState
 import com.github.damontecres.wholphin.ui.playback.CurrentPlayback
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
+import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.TrackSupport
 import com.github.damontecres.wholphin.util.TrackSupportReason
 import com.github.damontecres.wholphin.util.TrackType
@@ -59,6 +60,7 @@ import kotlin.time.Duration.Companion.seconds
 fun PlaybackDebugOverlay(
     analyticsState: AnalyticsState,
     currentPlayback: CurrentPlayback?,
+    nativeP7Track: NativeP7Track? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -165,6 +167,7 @@ fun PlaybackDebugOverlay(
         }
         currentPlayback?.tracks?.letNotEmpty {
             PlaybackTrackInfo(
+                nativeP7Track = nativeP7Track,
                 trackSupport = it,
                 textStyle = textStyle,
             )

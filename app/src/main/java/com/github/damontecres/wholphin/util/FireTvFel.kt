@@ -5,12 +5,14 @@ package com.github.damontecres.wholphin.util
 import android.media.MediaCodec
 import android.os.Build
 import androidx.annotation.OptIn
+import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.ForwardingMediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import kotlinx.coroutines.flow.MutableStateFlow
 import timber.log.Timber
 import java.nio.ByteBuffer
 
@@ -42,15 +44,21 @@ object FireTvFel {
     external fun nativeCommit(
         handle: Long,
         pts: Long,
-    )
+    ): Int
 
     external fun nativeFlush(handle: Long)
 
     external fun nativeClose(handle: Long)
 }
 
+class NativeP7Track(
+    val format: Format,
+    val layer: String,
+)
+
 class FireTvFelCodecAdapterFactory(
     private val delegate: MediaCodecAdapter.Factory,
+    private val activeTrack: MutableStateFlow<NativeP7Track?>,
 ) : MediaCodecAdapter.Factory {
     override fun createAdapter(configuration: MediaCodecAdapter.Configuration): MediaCodecAdapter {
         val p7 = DolbyVisionProfile7Conversion.isProfile7(configuration.format)
@@ -63,7 +71,7 @@ class FireTvFelCodecAdapterFactory(
         Timber.i("Fire TV native P7 decoder: %s", configuration.codecInfo.name)
         return FireTvFelCodecAdapter(
             delegate.createAdapter(configuration),
-            NativeFelSession(configuration.format.width, configuration.format.height),
+            NativeFelSession(configuration.format, activeTrack),
         )
     }
 }
@@ -83,10 +91,11 @@ internal interface FelSession {
 }
 
 private class NativeFelSession(
-    width: Int,
-    height: Int,
+    private val format: Format,
+    private val activeTrack: MutableStateFlow<NativeP7Track?>,
 ) : FelSession {
-    private var handle = FireTvFel.nativeCreate(width, height)
+    private var handle = FireTvFel.nativeCreate(format.width, format.height)
+    private var reportedTrack: NativeP7Track? = null
 
     override fun prepare(
         data: ByteBuffer,
@@ -97,13 +106,26 @@ private class NativeFelSession(
         return FireTvFel.nativePrepare(handle, data, offset, size)
     }
 
-    override fun commit(pts: Long) = FireTvFel.nativeCommit(handle, pts)
+    override fun commit(pts: Long) {
+        val layer = FireTvFel.nativeCommit(handle, pts)
+        if (reportedTrack == null) {
+            // These values are dvfp_el_type from dvfelplay.h.
+            val name =
+                when (layer) {
+                    2 -> "FEL"
+                    1 -> "MEL"
+                    else -> return
+                }
+            reportedTrack = NativeP7Track(format, name).also { activeTrack.value = it }
+        }
+    }
 
     override fun flush() = FireTvFel.nativeFlush(handle)
 
     override fun close() {
         if (handle != 0L) FireTvFel.nativeClose(handle)
         handle = 0
+        activeTrack.compareAndSet(reportedTrack, null)
     }
 }
 
