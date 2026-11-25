@@ -21,6 +21,7 @@ import java.nio.ByteBuffer
 internal class HdmiReconnectAudioSink(
     sink: AudioSink,
     private val context: Context,
+    private val outputProvider: CubeAudioOutputProvider? = null,
 ) : ForwardingAudioSink(sink) {
     @Volatile private var connected = true
     private var waitingSince = -1L
@@ -86,12 +87,17 @@ internal class HdmiReconnectAudioSink(
 
     override fun flush() {
         initializationFailureSince = -1L
-        super.flush()
+        if (outputProvider == null) {
+            super.flush()
+        } else {
+            outputProvider.flushForSeek { super.flush() }
+        }
     }
 
     override fun reset() {
         initializationFailureSince = -1L
         waitingSince = -1L
+        outputProvider?.releaseSavedOutput()
         super.reset()
     }
 

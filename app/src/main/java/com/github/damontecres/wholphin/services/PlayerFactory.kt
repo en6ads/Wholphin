@@ -342,14 +342,15 @@ class WholphinRenderersFactory(
                 .Builder(context)
                 .setAudioTrackBufferSizeProvider(CubeAudioTrackBufferSizeProvider())
                 .build()
+        val cubeOutputProvider = CubeAudioOutputProvider(outputProvider)
         val sink =
             DefaultAudioSink
                 .Builder(context)
                 .setEnableFloatOutput(true)
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                .setAudioOutputProvider(CubeAudioOutputProvider(outputProvider))
+                .setAudioOutputProvider(cubeOutputProvider)
                 .build()
-        return HdmiReconnectAudioSink(sink, context)
+        return HdmiReconnectAudioSink(sink, context, cubeOutputProvider)
     }
 
     @OptIn(ExperimentalApi::class)
