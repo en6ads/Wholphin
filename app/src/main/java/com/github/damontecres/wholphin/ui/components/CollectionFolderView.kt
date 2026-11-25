@@ -109,6 +109,8 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
 import java.util.UUID
 
+private const val LIST_INDEX_KEY = "collectionFolderListIndex"
+
 @HiltViewModel(assistedFactory = CollectionFolderViewModel.Factory::class)
 class CollectionFolderViewModel
     @AssistedInject
@@ -156,9 +158,9 @@ class CollectionFolderViewModel
             get() = state.value.viewOptions.artistSource
 
         var position: Int
-            get() = savedStateHandle.get<Int>("position") ?: 0
+            get() = savedStateHandle.get<Int>(LIST_INDEX_KEY) ?: 0
             set(value) {
-                savedStateHandle["position"] = value
+                savedStateHandle[LIST_INDEX_KEY] = value
             }
 
         init {

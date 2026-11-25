@@ -105,6 +105,8 @@ import org.jellyfin.sdk.model.extensions.ticks
 import timber.log.Timber
 import java.util.UUID
 
+private const val LIST_INDEX_KEY = "playlistListIndex"
+
 @HiltViewModel(assistedFactory = PlaylistViewModel.Factory::class)
 class PlaylistViewModel
     @AssistedInject
@@ -133,9 +135,9 @@ class PlaylistViewModel
         val musicState = musicService.state
 
         var position: Int
-            get() = savedStateHandle.get<Int>("position") ?: 0
+            get() = savedStateHandle.get<Int>(LIST_INDEX_KEY) ?: 0
             set(value) {
-                savedStateHandle["position"] = value
+                savedStateHandle[LIST_INDEX_KEY] = value
             }
 
         init {
