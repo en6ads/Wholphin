@@ -12,9 +12,12 @@ import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.ForwardingMediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
 
 /** Hardware Profile 7 processing is opt-in through the module's session interface. */
 object FireTvFel {
@@ -39,6 +42,7 @@ object FireTvFel {
         data: ByteBuffer,
         offset: Int,
         size: Int,
+        levels: IntArray?,
     ): Int
 
     external fun nativeCommit(
@@ -54,7 +58,22 @@ object FireTvFel {
 class NativeP7Track(
     val format: Format,
     val layer: String,
-)
+) {
+    // Only the decoder thread touches native buffers. Closing the panel cancels its request.
+    private val request = AtomicReference<CompletableDeferred<IntArray?>?>()
+
+    internal suspend fun sampleLevels(): IntArray? {
+        val next = CompletableDeferred<IntArray?>()
+        request.set(next)
+        return try {
+            withTimeoutOrNull(1000) { next.await() }
+        } finally {
+            request.compareAndSet(next, null)
+        }
+    }
+
+    internal fun requestedLevels() = request.get()?.takeIf { request.compareAndSet(it, null) }
+}
 
 class FireTvFelCodecAdapterFactory(
     private val delegate: MediaCodecAdapter.Factory,
@@ -103,7 +122,11 @@ private class NativeFelSession(
         size: Int,
     ): Int {
         check(handle != 0L)
-        return FireTvFel.nativePrepare(handle, data, offset, size)
+        val request = reportedTrack?.requestedLevels()
+        val levels = request?.let { IntArray(14) }
+        val result = FireTvFel.nativePrepare(handle, data, offset, size, levels)
+        request?.complete(levels?.takeIf { it[0] > 0 })
+        return result
     }
 
     override fun commit(pts: Long) {

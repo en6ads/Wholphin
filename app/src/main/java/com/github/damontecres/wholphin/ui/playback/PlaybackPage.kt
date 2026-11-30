@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -61,6 +63,7 @@ import androidx.core.view.children
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
@@ -86,6 +89,7 @@ import com.github.damontecres.wholphin.ui.playback.overlay.DpadSeekOverlay
 import com.github.damontecres.wholphin.ui.playback.overlay.PauseIndicator
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackAction
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackOverlay
+import com.github.damontecres.wholphin.ui.playback.overlay.PlayerProcessInfo
 import com.github.damontecres.wholphin.ui.playback.overlay.SkipIndicator
 import com.github.damontecres.wholphin.ui.playback.overlay.SkipSegmentButton
 import com.github.damontecres.wholphin.ui.playback.overlay.rememberSeekBarState
@@ -169,6 +173,7 @@ fun PlaybackPageContent(
     LaunchedEffect(density) { viewModel.updateDensity(density) }
     val userDto by viewModel.currentUserDto.collectAsState()
 
+    var showProcessInfo by remember(player, state.currentPlayback?.itemId, state.nextUp) { mutableStateOf(false) }
     var showDebugInfo by remember { mutableStateOf(prefs.showDebugInfo) }
 
     var playbackDialog by remember { mutableStateOf<PlaybackDialogType?>(null) }
@@ -336,9 +341,25 @@ fun PlaybackPageContent(
         viewModel.updateSegment(state.currentSegment?.segment?.id, true)
     }
 
+    BackHandler(showProcessInfo && playbackDialog == null) { showProcessInfo = false }
+
     Box(
         modifier
-            .background(if (state.nextUp == null) Color.Black else MaterialTheme.colorScheme.background),
+            .onPreviewKeyEvent { event ->
+                val key = event.nativeKeyEvent
+                if (player !is ExoPlayer || state.nextUp != null || playbackDialog != null ||
+                    subtitleSearchState.status != SubtitleSearchStatus.Inactive ||
+                    key.keyCode != android.view.KeyEvent.KEYCODE_MENU
+                ) {
+                    false
+                } else {
+                    if (key.action == android.view.KeyEvent.ACTION_UP && !key.isCanceled) {
+                        showProcessInfo = !showProcessInfo
+                        if (showProcessInfo) controllerViewState.hideControls()
+                    }
+                    true
+                }
+            }.background(if (state.nextUp == null) Color.Black else MaterialTheme.colorScheme.background),
     ) {
         val playerSize by animateFloatAsState(if (state.nextUp == null) 1f else .6f)
         Box(
@@ -351,14 +372,16 @@ fun PlaybackPageContent(
                     .focusable(),
         ) {
             var playerSurfaceSize by remember { mutableStateOf(IntSize.Zero) }
-            PlayerSurface(
-                player = player,
-                surfaceType = SURFACE_TYPE_SURFACE_VIEW,
-                modifier =
-                    scaledModifier.onSizeChanged {
-                        playerSurfaceSize = it
-                    },
-            )
+            key(state.videoSurfaceGeneration) {
+                PlayerSurface(
+                    player = player,
+                    surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+                    modifier =
+                        scaledModifier.onSizeChanged {
+                            playerSurfaceSize = it
+                        },
+                )
+            }
             if (presentationState.coverSurface) {
                 Box(
                     Modifier
@@ -600,6 +623,16 @@ fun PlaybackPageContent(
                                     1f
                                 }
                         },
+            )
+        }
+
+        if (showProcessInfo && player is ExoPlayer && !controllerViewState.controlsVisible) {
+            PlayerProcessInfo(
+                player = player,
+                playback = state.currentPlayback,
+                analytics = state.analyticsState,
+                nativeP7 = playerInstance.nativeP7Track.collectAsState().value,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 

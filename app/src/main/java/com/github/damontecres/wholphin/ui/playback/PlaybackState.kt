@@ -27,6 +27,7 @@ data class PlaybackState(
     val playlistIndex: Int = 0,
     val playlist: Playlist = Playlist(emptyList()),
     val maxBitrate: Long = -1L,
+    val videoSurfaceGeneration: Int = 0,
 ) {
     val hasNext: Boolean get() = (playlistIndex + 1) < playlist.items.size
     val hasPrevious: Boolean get() = playlistIndex > 0
@@ -56,6 +57,7 @@ data class AnalyticsState(
     val bitrate: String = formatBitrate(0),
     val bitrateEstimate: String = formatBitrate(0),
     val droppedFrames: Int = 0,
+    val audioEncoding: Int? = null,
 )
 
 data class SubtitleSearchState(

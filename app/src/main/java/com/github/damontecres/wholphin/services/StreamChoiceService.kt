@@ -249,7 +249,7 @@ class StreamChoiceService
                     itemPlayback = itemPlayback,
                     stc = null,
                     prefs = prefs,
-                )?.stream?.index
+                )?.let { choice -> choice.stream?.index ?: TrackIndex.DISABLED }
             }
 
         /**

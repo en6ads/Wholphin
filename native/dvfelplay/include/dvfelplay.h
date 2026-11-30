@@ -119,6 +119,17 @@ enum dvfp_el_type
   DVFP_EL_MEL = 1,
   DVFP_EL_FEL = 2,
 };
+/* Optional decoder-input diagnostics. Missing metadata blocks have negative values. */
+struct dvfp_rpu_levels
+{
+  int cm_version, source_min, source_max;
+  int l1_min, l1_max, l1_avg;
+  int l5_left, l5_right, l5_top, l5_bottom;
+  int l6_min, l6_max, l6_cll, l6_fall;
+};
+DVFP_EXPORT int dvfp_read_rpu_levels(const uint8_t* nal, size_t size, struct dvfp_rpu_levels* levels);
+DVFP_EXPORT int dvfp_read_filtered_levels(const dvfp* h, struct dvfp_rpu_levels* levels);
+
 struct dvfp_rpu_info
 {
   int has_rpu;  /* an RPU (NAL 62) was found and parsed */

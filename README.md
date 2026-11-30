@@ -12,6 +12,10 @@ Profile 7 FEL and MEL playback on Fire TV Cube 3 using the Fire TV AV Magisk mod
   plus local FFmpeg audio decoding when needed.
 - TrueHD and DTS-HD seek recovery on Cube 3, with fresh audio sessions to avoid
   stale playback counters and smaller DTS-HD buffers to prevent allocation failures.
+- During full-screen ExoPlayer playback, press the remote’s three-line **Menu**
+  button to see the display mode, decoder, audio output, buffer and memory use.
+  Native Profile 7 playback also shows the enhancement layer and sampled Dolby
+  Vision metadata. Press **Menu** again or **Back** to dismiss the overlay.
 - Dolby Vision profile and FEL/MEL labels from Jellyfin metadata.
 - Signde’s media icons appear in title details, Recommended rows, and library views
   with **Show details** enabled. Under **Settings → Advanced → Interface → Media icons**,

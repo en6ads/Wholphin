@@ -4,7 +4,10 @@ val audioNative = providers.environmentVariable("FFMPEG_JNI_DIR").get()
 android {
     namespace = "androidx.media3.decoder.ffmpeg"
     compileSdk = 37
-    defaultConfig { minSdk = 21 }
+    defaultConfig {
+        minSdk = 21
+        consumerProguardFiles("$mediaSource/libraries/decoder_ffmpeg/proguard-rules.txt")
+    }
     sourceSets["main"].java.srcDir("$mediaSource/libraries/decoder_ffmpeg/src/main/java")
     sourceSets["main"].jniLibs.srcDir(audioNative)
     compileOptions {

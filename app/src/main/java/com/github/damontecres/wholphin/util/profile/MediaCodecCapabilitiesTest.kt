@@ -227,13 +227,18 @@ class MediaCodecCapabilitiesTest(
                 CodecProfileLevel.HEVCMainTierLevel4,
             )
 
-    fun supportsHevcHDR10Plus(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+    fun supportsHevcHDR10Plus(): Boolean {
+        // Fire OS 7's Cube 3 HEVC decoder handles HDR10+ but advertises only Main 10 HDR10.
+        if (Build.MODEL == "AFTGAZL" && Build.VERSION.SDK_INT == Build.VERSION_CODES.P) {
+            return supportsHevcHDR10()
+        }
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             hasDecoder(
                 MediaFormat.MIMETYPE_VIDEO_HEVC,
                 CodecProfileLevel.HEVCProfileMain10HDR10Plus,
                 CodecProfileLevel.HEVCMainTierLevel4,
             )
+    }
 
     fun getHevcMainLevel(): Int =
         getHevcLevel(

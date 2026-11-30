@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.session.MediaSession
 import coil3.imageLoader
 import coil3.request.ImageRequest
@@ -67,7 +68,9 @@ import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.
 import com.github.damontecres.wholphin.ui.seekBack
 import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
+import com.github.damontecres.wholphin.util.DolbyVisionProfile7Conversion
 import com.github.damontecres.wholphin.util.ExceptionHandler
+import com.github.damontecres.wholphin.util.FireTvFel
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.PlaybackItemState
@@ -84,6 +87,7 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -191,6 +195,7 @@ class PlaybackViewModel
         internal lateinit var currentItem: PlaylistItem
         internal var forceTranscoding: Boolean = false
         private var activityListener: TrackActivityPlaybackListener? = null
+        private var pendingVideoSurface: CompletableDeferred<Unit>? = null
         private var trackChangeListener: TracksChangedListener? = null
         private val jobs = mutableListOf<Job>()
         private var subscribeJob: Job? = null
@@ -216,6 +221,8 @@ class PlaybackViewModel
         }
 
         private fun disconnectPlayer() {
+            pendingVideoSurface?.cancel()
+            pendingVideoSurface = null
             if (this@PlaybackViewModel::player.isInitialized) {
                 player.removeListener(this@PlaybackViewModel)
                 (player as? ExoPlayer)?.removeAnalyticsListener(this@PlaybackViewModel)
@@ -563,8 +570,7 @@ class PlaybackViewModel
                                 itemPlayback = itemPlayback,
                                 stc = subtitleStc,
                                 prefs = preferences,
-                            )?.stream
-                            ?.index
+                            )?.let { choice -> choice.stream?.index ?: TrackIndex.DISABLED }
                     }
                 Timber.d(
                     "Selected mediaSource=%s, audioIndex=%s, subtitleIndex=%s",
@@ -692,7 +698,8 @@ class PlaybackViewModel
                                     },
                                 maxAudioChannels = null,
                                 audioStreamIndex = audioIndex,
-                                subtitleStreamIndex = subtitleIndex,
+                                // Jellyfin treats an omitted index as permission to choose its own default.
+                                subtitleStreamIndex = if (subtitleIndex == TrackIndex.DISABLED) -1 else subtitleIndex,
                                 mediaSourceId = sourceId,
                                 alwaysBurnInSubtitleWhenTranscoding = false,
                                 maxStreamingBitrate = maxBitrate.toInt(),
@@ -832,6 +839,19 @@ class PlaybackViewModel
                             player.removeListener(it)
                         }
 
+                        val previous = state.value.currentPlayback
+                        val exoPlayer = player as? ExoPlayer
+                        val replaceSurface =
+                            previous?.playMethod == PlayMethod.DIRECT_PLAY &&
+                                transcodeType != PlayMethod.DIRECT_PLAY &&
+                                exoPlayer != null && exoPlayer.surfaceSize.width > 0 && FireTvFel.available() &&
+                                (currentPlayer.value?.nativeP7Track?.value != null ||
+                                    exoPlayer.videoFormat?.let(DolbyVisionProfile7Conversion::isProfile7) == true ||
+                                    previous.mediaSourceInfo.mediaStreams.orEmpty().any {
+                                        it.type == MediaStreamType.VIDEO && it.dvProfile == 7
+                                    })
+                        if (replaceSurface) replaceVideoSurface()
+
                         val playbackItemState = PlaybackItemState(playback)
                         val activityListener =
                             TrackActivityPlaybackListener(
@@ -895,6 +915,7 @@ class PlaybackViewModel
                             this@PlaybackViewModel.trackChangeListener = it
                         }
 
+                        if (replaceSurface) player.prepare()
                         if (subtitleIndex != null) {
                             viewModelScope.launchIO { loadSubtitleDelay() }
                         }
@@ -1110,6 +1131,27 @@ class PlaybackViewModel
                     mediaSourceId,
                 )
             }
+
+        // On Gazelle, reusing the FEL output surface can scramble the next HEVC stream.
+        // Wait for the replacement SurfaceView before giving the fallback stream to MediaCodec.
+        private suspend fun replaceVideoSurface() {
+            pendingVideoSurface?.cancel()
+            player.stop()
+            player.clearVideoSurface()
+            val ready = CompletableDeferred<Unit>()
+            pendingVideoSurface = ready
+            try {
+                _state.update { it.copy(videoSurfaceGeneration = it.videoSurfaceGeneration + 1) }
+                ready.await()
+                Timber.i("Replaced native Profile 7 video surface for playback fallback")
+            } finally {
+                if (pendingVideoSurface === ready) pendingVideoSurface = null
+            }
+        }
+
+        override fun onSurfaceSizeChanged(width: Int, height: Int) {
+            if (width > 0 && height > 0) pendingVideoSurface?.complete(Unit)
+        }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
@@ -1637,11 +1679,19 @@ class PlaybackViewModel
             }
         }
 
+        override fun onAudioTrackInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            audioTrackConfig: AudioSink.AudioTrackConfig,
+        ) {
+            _state.update { it.copy(analyticsState = it.analyticsState.copy(audioEncoding = audioTrackConfig.encoding)) }
+        }
+
         override fun onAudioDisabled(
             eventTime: AnalyticsListener.EventTime,
             decoderCounters: DecoderCounters,
         ) {
             Timber.d("decoder: onAudioDisabled")
+            _state.update { it.copy(analyticsState = it.analyticsState.copy(audioEncoding = null)) }
             updateCurrentPlayback { it?.copy(audioDecoder = null) }
         }
 

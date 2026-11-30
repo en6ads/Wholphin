@@ -3,6 +3,7 @@
 package com.github.damontecres.wholphin.services
 
 import android.content.Context
+import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
 import androidx.annotation.OptIn
@@ -21,6 +22,7 @@ import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.SynchronousMediaCodecAdapter
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -29,6 +31,7 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.FlacStreamMetadata
 import androidx.media3.session.MediaSession
 import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.mpv.MpvPlayer
@@ -335,6 +338,28 @@ class WholphinRenderersFactory(
     private val convertDolbyVisionProfile7: Boolean = false,
     private val nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
 ) : DefaultRenderersFactory(context) {
+    override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
+        val delegate = super.getCodecAdapterFactory()
+        if (Build.MODEL != "AFTGAZL") return delegate
+        return MediaCodecAdapter.Factory { config ->
+            if (config.codecInfo.name == "OMX.google.flac.decoder") {
+                // Matroska carries FLAC STREAMINFO but MediaCodec otherwise allocates only 32 KiB.
+                val header = config.format.initializationData.firstOrNull()
+                if (header != null && header.size >= 42 &&
+                    header.decodeToString(0, 4) == "fLaC" && (header[4].toInt() and 0x7f) == 0
+                ) {
+                    val streamInfo = FlacStreamMetadata(header, 8)
+                    val maxFrame = streamInfo.maxFrameSize
+                    val key = MediaFormat.KEY_MAX_INPUT_SIZE
+                    if (maxFrame > 0 && (!config.mediaFormat.containsKey(key) || maxFrame > config.mediaFormat.getInteger(key))) {
+                        config.mediaFormat.setInteger(key, maxFrame)
+                    }
+                }
+            }
+            delegate.createAdapter(config)
+        }
+    }
+
     override fun buildAudioSink(
         context: Context,
         enableFloatOutput: Boolean,

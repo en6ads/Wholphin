@@ -17,7 +17,11 @@ int main() {
       1, 0x19, 0, 0, 3,    1, 0xff, 0,    0, 1, 0x02, 1, 0xee,
   };
   auto actual = input;
-  actual.resize(wholphin::stripEl(actual.data(), actual.size()));
+  wholphin::NalView rpu;
+  auto filtered = wholphin::stripEl(actual.data(), actual.size(), &rpu);
+  assert(rpu.data == actual.data() + 12 && rpu.size == 8);
+  assert(!std::memcmp(rpu.data, expected.data() + 12, rpu.size));
+  actual.resize(filtered);
   assert(actual ==
          expected); // BL and original RPU remain byte-for-byte identical.
   assert(wholphin::stripEl(actual.data(), actual.size()) == actual.size());

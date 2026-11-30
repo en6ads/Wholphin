@@ -15,7 +15,11 @@ inline size_t startCode(const uint8_t *b, size_t n, size_t p) {
 }
 // MEL has no residual picture contribution. Keep the original P7 RPU/BL,
 // removing only the nested EL NALs from the base-layer decoder input.
-inline size_t stripEl(uint8_t *b, size_t n) {
+struct NalView {
+  const uint8_t *data = nullptr;
+  size_t size = 0;
+};
+inline size_t stripEl(uint8_t *b, size_t n, NalView *rpu = nullptr) {
   size_t write = 0, begin = 0;
   while (begin < n) {
     size_t prefix = startCode(b, n, begin);
@@ -28,6 +32,8 @@ inline size_t stripEl(uint8_t *b, size_t n) {
       ++next;
     if (begin + prefix + 2 <= next && ((b[begin + prefix] >> 1) & 63) != 63) {
       memmove(b + write, b + begin, next - begin);
+      if (rpu && ((b[write + prefix] >> 1) & 63) == 62)
+        *rpu = {b + write + prefix, next - begin - prefix};
       write += next - begin;
     }
     begin = next;
