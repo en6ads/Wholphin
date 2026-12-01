@@ -505,6 +505,16 @@
     <string name="prefer_dovi_over_hdr10_plus_summary">Removes HDR10+ metadata from Dolby Vision videos, for TVs that otherwise play them as HDR10+</string>
     <string name="convert_dovi_profile_7">Convert Dolby Vision Profile 7 to 8.1</string>
     <string name="convert_dovi_profile_7_summary">Rewrites dual-layer Profile 7 into single-layer Profile 8.1 before the decoder and direct plays it, for devices whose decoder lists Profile 8 but not Profile 7</string>
+    <string name="mvc_frame_packing">Blu-ray 3D (MVC) frame packing</string>
+    <string name="mvc_frame_packing_summary">Plays Blu-ray 3D MKVs (H.264 MVC) in 3D with HDMI frame packing through the hardware MVC decoder, using the MVC 3D helper of the Fire TV AV Magisk module (Fire OS PS7718). Needs a 3D display. Changes the HDMI mode during playback</string>
+    <string name="mvc_ui_depth">Blu-ray 3D menu and subtitle depth</string>
+    <string name="mvc_ui_depth_at_screen">At the screen</string>
+    <string name="mvc_ui_depth_px">%1$d px in front</string>
+    <string name="mvc_flip_eyes">Flip 3D eyes</string>
+    <string name="mvc_flip_eyes_on">On: %1$s</string>
+    <string name="mvc_flip_eyes_off">Off: %1$s</string>
+    <string name="mvc_left_eye_first">left eye first</string>
+    <string name="mvc_right_eye_first">right eye first</string>
 
     <string name="discover">Discover</string>
     <string name="request">Request</string>

@@ -26,4 +26,9 @@ class UserPreferencesService
             }
 
         suspend fun getCurrent(): UserPreferences = flow.first()
+
+        /** Changes the app preferences (as a settings page does) */
+        suspend fun update(transform: (AppPreferences) -> AppPreferences) {
+            preferencesDataStore.updateData { transform(it) }
+        }
     }

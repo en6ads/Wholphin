@@ -188,6 +188,8 @@ class AppPreferencesSerializer
                                     ExperimentalPreference.PreferDolbyVisionOverHdr10Plus.defaultValue
                                 convertDolbyVisionProfile7 =
                                     ExperimentalPreference.ConvertDolbyVisionProfile7.defaultValue
+                                mvcFramePacking = ExperimentalPreference.MvcFramePacking.defaultValue
+                                mvcUiDepth = ExperimentalPreference.MvcUiDepth.defaultValue.toInt()
                             }.build()
                 }.build()
 
