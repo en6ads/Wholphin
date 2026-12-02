@@ -61,6 +61,22 @@ This build is experimental. Decoder activity alone does not confirm correct
 FEL output or audio sync; those need visual and listening checks. 4K60 FEL
 performance has not been validated.
 
+## Release build
+
+Build the native libraries before the release APK; Gradle packages their
+gitignored output but does not build them:
+
+```sh
+./scripts/build-firetv-fel.sh
+./scripts/build-firetv-mvc3d.sh
+./gradlew :app:assembleFiretvRelease
+```
+
+Add `scripts/build-firetv-audio.sh` (below) for the FFmpeg audio extension.
+`assembleFiretvRelease` fails if an ARMv7 APK (the `armeabi-v7a` split or the
+universal APK) lacks `lib/armeabi-v7a/libwholphinmvc3d.so`, the Blu-ray 3D
+library (`native/mvc3d/README.md`).
+
 ## Local audio decoding and library labels
 
 Run `scripts/build-firetv-audio.sh` before building the app to include Media3’s

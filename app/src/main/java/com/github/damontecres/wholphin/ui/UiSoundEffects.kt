@@ -3,9 +3,12 @@ package com.github.damontecres.wholphin.ui
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.github.damontecres.wholphin.util.Mvc3d
 
 /** Silence the Compose view and its window hosts, including focus-navigation sounds. */
 @Composable
@@ -22,15 +25,24 @@ internal fun disableUiSoundEffects(view: View) {
     }
 }
 
-/** Dialogs have their own Compose view and do not inherit the activity view's sound flag. */
+/**
+ * Dialogs have their own Compose view and do not inherit the activity view's sound flag. In a 3D session that
+ * shows the UI over both eyes ([Mvc3d.stereoUi]) the dialog is drawn once per eye ([FramePackedDialogContent]).
+ */
 @Composable
 fun SilentDialog(
     onDismissRequest: () -> Unit,
     properties: DialogProperties = DialogProperties(),
     content: @Composable () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+    val stereo by Mvc3d.stereoUi.collectAsState()
+    Dialog(onDismissRequest = onDismissRequest, properties = properties.framePacked(stereo)) {
         DisableUiSoundEffects()
-        content()
+        val s = stereo
+        if (s == null) {
+            content()
+        } else {
+            FramePackedDialogContent(s, properties.usePlatformDefaultWidth, content)
+        }
     }
 }

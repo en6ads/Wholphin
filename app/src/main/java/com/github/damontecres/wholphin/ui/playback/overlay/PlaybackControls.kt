@@ -64,12 +64,12 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
-import com.github.damontecres.wholphin.ui.SilentDialog
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
+import com.github.damontecres.wholphin.ui.SilentDialog
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.SelectedLeadingContent
 import com.github.damontecres.wholphin.ui.components.TextButton
@@ -126,6 +126,16 @@ sealed interface PlaybackAction {
 
     data class ChangeBitrate(
         val maxBitrate: Long,
+    ) : PlaybackAction
+
+    /** A 3D session's eyes flipped (or back to the film's order) */
+    data class FlipEyes(
+        val flipped: Boolean,
+    ) : PlaybackAction
+
+    /** The UI depth of 3D sessions, px per eye */
+    data class StereoDepth(
+        val px: Int,
     ) : PlaybackAction
 }
 

@@ -39,11 +39,12 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
-import com.github.damontecres.wholphin.ui.SilentDialog
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.preferences.AppPreference
+import com.github.damontecres.wholphin.preferences.ExperimentalPreference
 import com.github.damontecres.wholphin.ui.AppColors
+import com.github.damontecres.wholphin.ui.SilentDialog
 import com.github.damontecres.wholphin.ui.components.SelectedLeadingContent
 import com.github.damontecres.wholphin.ui.formatMaxBitrate
 import com.github.damontecres.wholphin.ui.indexOfFirstOrNull
@@ -51,6 +52,7 @@ import com.github.damontecres.wholphin.ui.playback.overlay.BottomDialog
 import com.github.damontecres.wholphin.ui.playback.overlay.BottomDialogItem
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackAction
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.util.Mvc3d
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
@@ -63,6 +65,10 @@ enum class PlaybackDialogType {
     VIDEO_SCALE,
     SUBTITLE_DELAY,
     BITRATE,
+
+    /** Flips the eyes of a 3D session at once (no dialog of its own). */
+    STEREO_EYES,
+    STEREO_DEPTH,
 }
 
 data class PlaybackSettings(
@@ -77,6 +83,10 @@ data class PlaybackSettings(
     val hasSubtitleDownloadPermission: Boolean,
     val playbackSpeedEnabled: Boolean,
     val maxBitrate: Long,
+    /** A 3D session's eye order, else null */
+    val stereoEyes: Mvc3d.Eyes? = null,
+    /** The UI depth of a 3D session that shows the UI over both eyes, else null */
+    val stereoDepthPx: Int? = null,
 )
 
 /**
@@ -166,6 +176,30 @@ fun PlaybackDialog(
                             ),
                         )
                     }
+                    settings.stereoEyes?.let { eyes ->
+                        add(
+                            BottomDialogItem(
+                                data = PlaybackDialogType.STEREO_EYES,
+                                headline = stringResource(R.string.mvc_flip_eyes),
+                                supporting =
+                                    stringResource(
+                                        if (eyes.flipped) R.string.mvc_flip_eyes_on else R.string.mvc_flip_eyes_off,
+                                        stringResource(
+                                            if (eyes.rightFirst) R.string.mvc_right_eye_first else R.string.mvc_left_eye_first,
+                                        ),
+                                    ),
+                            ),
+                        )
+                    }
+                    settings.stereoDepthPx?.let { px ->
+                        add(
+                            BottomDialogItem(
+                                data = PlaybackDialogType.STEREO_DEPTH,
+                                headline = stringResource(R.string.mvc_ui_depth),
+                                supporting = stereoDepthLabel(px),
+                            ),
+                        )
+                    }
                     add(
                         BottomDialogItem(
                             data = PlaybackDialogType.BITRATE,
@@ -186,10 +220,20 @@ fun PlaybackDialog(
                 currentChoice = null,
                 onDismissRequest = onDismissRequest,
                 onSelectChoice = { _, choice ->
-                    if (choice.data == PlaybackDialogType.DEBUG) {
-                        onPlaybackActionClick.invoke(PlaybackAction.ShowDebug)
-                    } else {
-                        onClickPlaybackDialogType(choice.data)
+                    when (choice.data) {
+                        PlaybackDialogType.DEBUG -> {
+                            onPlaybackActionClick.invoke(PlaybackAction.ShowDebug)
+                        }
+
+                        PlaybackDialogType.STEREO_EYES -> {
+                            settings.stereoEyes?.let {
+                                onPlaybackActionClick.invoke(PlaybackAction.FlipEyes(!it.flipped))
+                            }
+                        }
+
+                        else -> {
+                            onClickPlaybackDialogType(choice.data)
+                        }
                     }
                 },
                 gravity = leftGravity,
@@ -283,6 +327,31 @@ fun PlaybackDialog(
             }
         }
 
+        PlaybackDialogType.STEREO_EYES -> {}
+
+        PlaybackDialogType.STEREO_DEPTH -> {
+            val choices =
+                (ExperimentalPreference.MvcUiDepth.min..ExperimentalPreference.MvcUiDepth.max).map {
+                    BottomDialogItem(
+                        data = it.toInt(),
+                        headline = stereoDepthLabel(it.toInt()),
+                        supporting = null,
+                    )
+                }
+            BottomDialog(
+                choices = choices,
+                currentChoice = choices.firstOrNull { it.data == settings.stereoDepthPx },
+                onDismissRequest = {
+                    onControllerInteraction.invoke()
+                    onDismissRequest.invoke()
+                },
+                onSelectChoice = { _, choice ->
+                    onPlaybackActionClick.invoke(PlaybackAction.StereoDepth(choice.data))
+                },
+                gravity = leftGravity,
+            )
+        }
+
         PlaybackDialogType.BITRATE -> {
             val choices =
                 AppPreference.bitrateValues.map { bitrate ->
@@ -307,6 +376,11 @@ fun PlaybackDialog(
         }
     }
 }
+
+/** A 3D UI depth as the setting shows it */
+@Composable
+private fun stereoDepthLabel(px: Int): String =
+    if (px == 0) stringResource(R.string.mvc_ui_depth_at_screen) else stringResource(R.string.mvc_ui_depth_px, px)
 
 @Composable
 fun SubtitleChoiceBottomDialog(

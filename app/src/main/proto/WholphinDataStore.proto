@@ -253,6 +253,9 @@ message ExperimentalPreferences {
   bool disable_audio_offload = 4;
   bool prefer_dolby_vision_over_hdr10_plus = 5;
   bool convert_dolby_vision_profile_7 = 6;
+  bool mvc_frame_packing = 7;
+  // 3D (frame packed) sessions: how far menus and subtitles are drawn in front of the screen, px per eye
+  int32 mvc_ui_depth = 8;
 }
 
 message AppPreferences {

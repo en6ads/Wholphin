@@ -84,6 +84,8 @@ import com.github.damontecres.wholphin.ui.LocalImageUrlService
 import com.github.damontecres.wholphin.ui.components.BasicDialog
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
+import com.github.damontecres.wholphin.ui.framePackedStereo
+import com.github.damontecres.wholphin.ui.framePackedSurface
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.playback.overlay.DpadSeekOverlay
 import com.github.damontecres.wholphin.ui.playback.overlay.PauseIndicator
@@ -100,6 +102,7 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.Media3SubtitleOverride
+import com.github.damontecres.wholphin.util.Mvc3d
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -331,6 +334,14 @@ fun PlaybackPageContent(
             is PlaybackAction.ChangeBitrate -> {
                 viewModel.changeMaxBitrate(it.maxBitrate)
             }
+
+            is PlaybackAction.FlipEyes -> {
+                Mvc3d.setFlipped(it.flipped)
+            }
+
+            is PlaybackAction.StereoDepth -> {
+                viewModel.setMvcUiDepth(it.px)
+            }
         }
     }
 
@@ -343,6 +354,9 @@ fun PlaybackPageContent(
 
     BackHandler(showProcessInfo && playbackDialog == null) { showProcessInfo = false }
 
+    // a 3D session that shows the UI over both eyes: controls, overlays and subtitles drawn once per eye
+    val stereoUi by Mvc3d.stereoUi.collectAsState()
+    val stereoEyes by Mvc3d.eyes.collectAsState()
     Box(
         modifier
             .onPreviewKeyEvent { event ->
@@ -362,26 +376,40 @@ fun PlaybackPageContent(
             }.background(if (state.nextUp == null) Color.Black else MaterialTheme.colorScheme.background),
     ) {
         val playerSize by animateFloatAsState(if (state.nextUp == null) 1f else .6f)
+        var playerSurfaceSize by remember { mutableStateOf(IntSize.Zero) }
+        // The video surface, outside the per-eye drawing (framePackedSurface); its last full size stays for the
+        // subtitles while it is out of the way.
         Box(
             modifier =
                 Modifier
                     .fillMaxSize(playerSize)
-                    .align(Alignment.TopCenter)
-                    .onKeyEvent(keyHandler::onKeyEvent)
-                    .focusRequester(focusRequester)
-                    .focusable(),
+                    .align(Alignment.TopCenter),
         ) {
-            var playerSurfaceSize by remember { mutableStateOf(IntSize.Zero) }
             key(state.videoSurfaceGeneration) {
                 PlayerSurface(
                     player = player,
                     surfaceType = SURFACE_TYPE_SURFACE_VIEW,
                     modifier =
-                        scaledModifier.onSizeChanged {
-                            playerSurfaceSize = it
+                        if (stereoUi != null) {
+                            Modifier.framePackedSurface()
+                        } else {
+                            scaledModifier.onSizeChanged {
+                                playerSurfaceSize = it
+                            }
                         },
                 )
             }
+        }
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize(playerSize)
+                    .align(Alignment.TopCenter)
+                    .framePackedStereo(stereoUi, clearEyes = true)
+                    .onKeyEvent(keyHandler::onKeyEvent)
+                    .focusRequester(focusRequester)
+                    .focusable(),
+        ) {
             if (presentationState.coverSurface) {
                 Box(
                     Modifier
@@ -632,7 +660,7 @@ fun PlaybackPageContent(
                 playback = state.currentPlayback,
                 analytics = state.analyticsState,
                 nativeP7 = playerInstance.nativeP7Track.collectAsState().value,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).framePackedStereo(stereoUi),
             )
         }
 
@@ -642,7 +670,8 @@ fun PlaybackPageContent(
             modifier =
                 Modifier
                     .padding(40.dp)
-                    .align(Alignment.BottomEnd),
+                    .align(Alignment.BottomEnd)
+                    .framePackedStereo(stereoUi),
         ) {
             state.currentSegment?.let { segment ->
                 val focusRequester = remember { FocusRequester() }
@@ -675,7 +704,8 @@ fun PlaybackPageContent(
             state.nextUp != null,
             modifier =
                 Modifier
-                    .align(Alignment.BottomCenter),
+                    .align(Alignment.BottomCenter)
+                    .framePackedStereo(stereoUi),
         ) {
             state.nextUp?.let {
                 var autoPlayEnabled by remember { mutableStateOf(viewModel.shouldAutoPlayNextUp()) }
@@ -791,6 +821,8 @@ fun PlaybackPageContent(
                     // See https://github.com/damontecres/Wholphin/issues/164
                     playbackSpeedEnabled = playerBackend == PlayerBackend.MPV || state.currentPlayback?.audioDecoder != null,
                     maxBitrate = state.maxBitrate,
+                    stereoEyes = stereoEyes,
+                    stereoDepthPx = stereoUi?.depthPx?.toInt(),
                 ),
             onDismissRequest = {
                 playbackDialog =
@@ -798,6 +830,7 @@ fun PlaybackPageContent(
                         // Go back to settings dialog
                         PlaybackDialogType.PLAYBACK_SPEED,
                         PlaybackDialogType.VIDEO_SCALE,
+                        PlaybackDialogType.STEREO_DEPTH,
                         -> PlaybackDialogType.SETTINGS
 
                         else -> null

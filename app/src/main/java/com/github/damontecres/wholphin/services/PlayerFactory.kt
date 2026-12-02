@@ -53,6 +53,10 @@ import com.github.damontecres.wholphin.util.FireTvFelAnalyticsListener
 import com.github.damontecres.wholphin.util.FireTvFelCodecAdapterFactory
 import com.github.damontecres.wholphin.util.HdmiReconnectAudioSink
 import com.github.damontecres.wholphin.util.Hdr10PlusMaskingFilter
+import com.github.damontecres.wholphin.util.Mvc3d
+import com.github.damontecres.wholphin.util.Mvc3dCodecAdapterFactory
+import com.github.damontecres.wholphin.util.Mvc3dExtractorsFactory
+import com.github.damontecres.wholphin.util.Mvc3dVideoRenderer
 import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.google.common.util.concurrent.Futures
@@ -124,11 +128,14 @@ class PlayerFactory
                                 appPreferences.experimentalPreferences,
                                 deviceProfileService.mediaCodecCapabilitiesTest,
                             )
+                        val mvc3d = Mvc3d.enabled(appPreferences.experimentalPreferences)
+                        if (mvc3d) Mvc3d.uiDepthPx = appPreferences.experimentalPreferences.mvcUiDepth
                         Timber.v(
-                            "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s",
+                            "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s, mvc3d=%s",
                             extensions,
                             prefs.overrides.assPlaybackMode,
                             convertDolbyVisionProfile7,
+                            mvc3d,
                         )
                         val rendererMode =
                             when (extensions) {
@@ -143,7 +150,9 @@ class PlayerFactory
                         // Applied outermost so that a profile 7 track is advertised as 8.1 whichever
                         // extractor, media3's own or libass's Matroska replacement, produced it
                         fun ExtractorsFactory.forDolbyVision(): ExtractorsFactory =
-                            if (convertDolbyVisionProfile7) DolbyVisionProfile7ExtractorsFactory(this) else this
+                            (if (convertDolbyVisionProfile7) DolbyVisionProfile7ExtractorsFactory(this) else this)
+                                // Blu-ray 3D: marks MVC tracks, outermost too (only with the setting on)
+                                .let { if (mvc3d) Mvc3dExtractorsFactory(it) else it }
                         var renderersFactory: RenderersFactory =
                             WholphinRenderersFactory(
                                 context,
@@ -151,6 +160,7 @@ class PlayerFactory
                                 preferDolbyVision,
                                 convertDolbyVisionProfile7,
                                 nativeP7Track,
+                                mvc3d,
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -337,6 +347,7 @@ class WholphinRenderersFactory(
     private val preferDolbyVisionOverHdr10Plus: Boolean = false,
     private val convertDolbyVisionProfile7: Boolean = false,
     private val nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
+    private val mvc3d: Boolean = false,
 ) : DefaultRenderersFactory(context) {
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
         val delegate = super.getCodecAdapterFactory()
@@ -413,8 +424,11 @@ class WholphinRenderersFactory(
         var videoRendererBuilder =
             MediaCodecVideoRenderer
                 .Builder(context)
-                .setCodecAdapterFactory(FireTvFelCodecAdapterFactory(videoCodecAdapterFactory, nativeP7Track))
-                .setMediaCodecSelector(mediaCodecSelector)
+                .setCodecAdapterFactory(
+                    FireTvFelCodecAdapterFactory(videoCodecAdapterFactory, nativeP7Track).let {
+                        if (mvc3d) Mvc3dCodecAdapterFactory(context, it) else it
+                    },
+                ).setMediaCodecSelector(mediaCodecSelector)
                 .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
                 .setEnableDecoderFallback(enableDecoderFallback)
                 .setEventHandler(eventHandler)
@@ -428,7 +442,7 @@ class WholphinRenderersFactory(
                     false,
                 )
         }
-        out.add(videoRendererBuilder.build())
+        out.add(if (mvc3d) Mvc3dVideoRenderer(videoRendererBuilder) else videoRendererBuilder.build())
 
         if (extensionRendererMode == EXTENSION_RENDERER_MODE_OFF) {
             return

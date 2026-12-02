@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.ui.playback
 import android.content.Context
 import android.media.MediaCodecList
 import android.os.Build
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.annotation.VisibleForTesting
@@ -14,10 +15,12 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.ParserException
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.StuckPlayerException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DecoderCounters
@@ -45,6 +48,7 @@ import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.preferences.enabled
+import com.github.damontecres.wholphin.preferences.updateExperimentalPreferences
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
@@ -72,6 +76,8 @@ import com.github.damontecres.wholphin.util.DolbyVisionProfile7Conversion
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.FireTvFel
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.Mvc3d
+import com.github.damontecres.wholphin.util.Mvc3dDiagnostics
 import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.PlaybackItemState
 import com.github.damontecres.wholphin.util.TrackActivityPlaybackListener
@@ -101,9 +107,11 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
@@ -124,6 +132,7 @@ import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.PlaystateMessage
 import org.jellyfin.sdk.model.api.PlaystateRequest
 import org.jellyfin.sdk.model.api.TrickplayInfoDto
+import org.jellyfin.sdk.model.api.Video3dFormat
 import org.jellyfin.sdk.model.api.VideoRange
 import org.jellyfin.sdk.model.api.VideoRangeType
 import org.jellyfin.sdk.model.extensions.inWholeTicks
@@ -821,18 +830,46 @@ class PlaybackViewModel
                             subtitleIndex = subtitleIndex ?: TrackIndex.DISABLED,
                         )
 
-                    preferences.appPreferences.playbackPreferences.let { prefs ->
-                        source.mediaStreams
-                            ?.firstOrNull { it.type == MediaStreamType.VIDEO }
-                            ?.let { stream ->
-                                refreshRateService.changeRefreshRate(
-                                    stream = stream,
-                                    switchRefreshRate = prefs.refreshRateSwitching,
-                                    switchResolution = prefs.resolutionSwitching,
-                                )
+                    val switchRefreshRate: suspend () -> Unit = {
+                        preferences.appPreferences.playbackPreferences.let { prefs ->
+                            source.mediaStreams
+                                ?.firstOrNull { it.type == MediaStreamType.VIDEO }
+                                ?.let { stream ->
+                                    refreshRateService.changeRefreshRate(
+                                        stream = stream,
+                                        switchRefreshRate = prefs.refreshRateSwitching,
+                                        switchResolution = prefs.resolutionSwitching,
+                                    )
+                                }
+                        }
+                    }
+                    // A Blu-ray 3D film played in 3D: the MVC 3D helper sets the display itself (1080p24 frame
+                    // packed) in one mode change; switching to the film's rate here first would make it two.
+                    // If it plays 2D after all (no 3D session), the rate is switched just before its 2D decoder
+                    // is made, before the audio starts (a switch while it plays puts passthrough out of sync).
+                    val mvc3dFilm =
+                        mvc3dDefersRefreshRate(
+                            source.video3dFormat,
+                            playback.backend,
+                            transcodeType,
+                        ) { Mvc3d.enabled(preferences.appPreferences.experimentalPreferences) }
+                    if (mvc3dFilm) {
+                        Timber.i("3D: Blu-ray 3D film: no refresh rate switch unless it plays 2D")
+                        Mvc3d.before2d {
+                            Timber.i("3D: the film plays 2D: refresh rate switch first")
+                            try {
+                                runBlocking { withTimeoutOrNull(MVC_2D_SWITCH_TIMEOUT_MS) { switchRefreshRate() } }
+                            } catch (e: Exception) {
+                                Timber.w(e, "3D: refresh rate switch for 2D failed")
                             }
+                        }
+                    } else {
+                        Mvc3d.before2d(null)
+                        switchRefreshRate()
                     }
                     withContext(WholphinDispatchers.Main) {
+                        // (attached again if this title plays an MVC track)
+                        Mvc3dDiagnostics.detach(context, player)
                         // TODO, don't need to release & recreate when switching streams
                         this@PlaybackViewModel.activityListener?.let {
                             it.release()
@@ -1460,6 +1497,54 @@ class PlaybackViewModel
             _state.update { it.copy(subtitleCues = cueGroup.cues) }
         }
 
+        // A Blu-ray 3D (MVC) title is only 3D in DirectPlay (a transcode is 2D), so an error there is retried
+        // in DirectPlay instead of falling back to transcoding: a network error where it stopped, damaged
+        // media (a malformed container) a little further on each time. So is ExoPlayer's stuck-player check
+        // (no progress for 10 s), where it stopped: seen once when the audio did not start after the HDMI
+        // switch to frame packing; a retry starts the 3D session again.
+        private var mvcPlaybackItemId: UUID? = null
+        private var mvcRetries = 0
+        private var mvcLastRetryMs = 0L
+
+        /** The 3D UI depth chosen in the playback menu: applied to the running session and kept as the setting. */
+        fun setMvcUiDepth(px: Int) {
+            Mvc3d.setUiDepth(px)
+            viewModelScope.launchIO {
+                userPreferencesService.update { it.updateExperimentalPreferences { mvcUiDepth = px } }
+            }
+        }
+
+        private fun retryMvc3dDirectPlay(error: PlaybackException): Boolean {
+            if (!Mvc3d.supported || mvcPlaybackItemId == null || mvcPlaybackItemId != itemId) return false
+            // what led to it, kept for later (the system logs roll over within minutes)
+            Mvc3dDiagnostics.report(context, "${error.errorCodeName}: ${error.cause ?: error.message}")
+            val retry = mvc3dRetry(error)
+            if (retry == Mvc3dRetry.NONE) return false
+            val now = SystemClock.elapsedRealtime()
+            if (now - mvcLastRetryMs > MVC_RETRY_RESET_MS) mvcRetries = 0
+            if (mvcRetries >= MVC_RETRY_SKIP_MS.size) {
+                Timber.w("3D: DirectPlay retries used up, falling back")
+                return false
+            }
+            val skip = if (retry == Mvc3dRetry.FURTHER_ON) MVC_RETRY_SKIP_MS[mvcRetries] else 0L
+            mvcRetries++
+            mvcLastRetryMs = now
+            val duration = player.duration
+            var pos = player.currentPosition + skip
+            if (duration != C.TIME_UNSET && duration > 0) pos = pos.coerceAtMost(duration - 1000)
+            Timber.w(
+                "3D: playback error (%s) at %d ms, retrying DirectPlay at %d ms (attempt %d)",
+                error.errorCodeName,
+                player.currentPosition,
+                pos,
+                mvcRetries,
+            )
+            player.seekTo(pos)
+            player.prepare()
+            player.play()
+            return true
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             Timber.e(error, "Playback error")
             viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
@@ -1478,6 +1563,9 @@ class PlaybackViewModel
                         }
 
                         PlayMethod.DIRECT_STREAM, PlayMethod.DIRECT_PLAY -> {
+                            if (it.playMethod == PlayMethod.DIRECT_PLAY && retryMvc3dDirectPlay(error)) {
+                                return@launch
+                            }
                             Timber.w("Playback error during ${it.playMethod}, falling back to transcoding")
                             val currentPlayback = state.value.currentPlayback
                             if (currentPlayback == null) {
@@ -1504,6 +1592,8 @@ class PlaybackViewModel
 
         fun release() {
             Timber.v("release")
+            Mvc3d.before2d(null)
+            Mvc3dDiagnostics.detach(context, null)
             disconnectPlayer()
             activityListener = null
         }
@@ -1648,6 +1738,10 @@ class PlaybackViewModel
             format: Format,
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
+            if (Mvc3d.isMvc(format)) {
+                mvcPlaybackItemId = itemId
+                (player as? ExoPlayer)?.let { Mvc3dDiagnostics.attach(context, it) }
+            }
             decoderReuseEvaluation?.let { decoder ->
                 if (decoder.result != DecoderReuseEvaluation.REUSE_RESULT_NO) {
                     Timber.d("onVideoInputFormatChanged: decoder=${decoder.decoderName}")
@@ -1813,3 +1907,64 @@ class PlaybackViewModel
             }
         }
     }
+
+/**
+ * Whether the refresh rate switch before playback is left to the MVC 3D helper: only for a Blu-ray 3D film (Jellyfin's
+ * MVC tag) that ExoPlayer direct plays with 3D on ([mvc3dEnabled]), the one way it can play in 3D. MPV, transcodes and
+ * remuxes play 2D: they switch as usual, before playback.
+ */
+internal fun mvc3dDefersRefreshRate(
+    video3dFormat: Video3dFormat?,
+    backend: PlayerBackend,
+    playMethod: PlayMethod,
+    mvc3dEnabled: () -> Boolean,
+): Boolean =
+    video3dFormat == Video3dFormat.MVC &&
+        backend == PlayerBackend.EXO_PLAYER &&
+        playMethod == PlayMethod.DIRECT_PLAY &&
+        mvc3dEnabled()
+
+/** How a 3D DirectPlay retry after a playback error resumes, see [mvc3dRetry]. */
+internal enum class Mvc3dRetry {
+    /** Not retried in DirectPlay. */
+    NONE,
+
+    /** Where it stopped: a network error, ExoPlayer's stuck-player check. */
+    HERE,
+
+    /** A little further on each time ([MVC_RETRY_SKIP_MS]): damaged media. */
+    FURTHER_ON,
+}
+
+internal fun mvc3dRetry(error: PlaybackException): Mvc3dRetry {
+    val causes = generateSequence<Throwable>(error) { it.cause }
+    return when {
+        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+            // (a read past the end of the file: a corrupt element size)
+            error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+            causes.any { it is ParserException } -> Mvc3dRetry.FURTHER_ON
+
+        error.errorCode in MVC_RETRY_HERE_ERRORS || causes.any { it is StuckPlayerException } -> Mvc3dRetry.HERE
+
+        else -> Mvc3dRetry.NONE
+    }
+}
+
+private val MVC_RETRY_HERE_ERRORS =
+    setOf(
+        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        PlaybackException.ERROR_CODE_UNSPECIFIED,
+    )
+
+/**
+ * How far past the error position each 3D DirectPlay retry after damaged media seeks (other errors retry where they
+ * stopped); retries reset after a quiet 2 minutes.
+ */
+private val MVC_RETRY_SKIP_MS = longArrayOf(1_000L, 3_000L, 8_000L, 20_000L)
+private const val MVC_RETRY_RESET_MS = 120_000L
+
+/** At most how long a Blu-ray 3D film that plays 2D waits for its refresh rate switch (display, HDMI audio). */
+private const val MVC_2D_SWITCH_TIMEOUT_MS = 15_000L

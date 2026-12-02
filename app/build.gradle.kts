@@ -1,5 +1,7 @@
+import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.ProductFlavor
+import com.android.build.api.variant.BuiltArtifactsLoader
 import com.android.build.api.variant.FilterConfiguration
 import com.google.protobuf.gradle.id
 import com.mikepenz.aboutlibraries.plugin.DuplicateMode
@@ -7,6 +9,7 @@ import com.mikepenz.aboutlibraries.plugin.DuplicateRule
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Base64
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -223,6 +226,51 @@ androidComponents {
                     "Wholphin-${variant.flavorName}-${variant.buildType}-${output.versionName.get()}-${output.versionCode.get()}$abi.apk"
                 output.outputFileName = outputFileName
             }
+    }
+    onVariants(selector().withBuildType("release")) { variant ->
+        if (variant.flavorName != "firetv") return@onVariants
+        val verify =
+            tasks.register<VerifyFiretvNativeLibrariesTask>("verifyFiretvReleaseNativeLibraries") {
+                apkFolder.set(variant.artifacts.get(SingleArtifact.APK))
+                builtArtifactsLoader.set(variant.artifacts.getBuiltArtifactsLoader())
+            }
+        tasks.matching { it.name == "assembleFiretvRelease" }.configureEach { dependsOn(verify) }
+    }
+}
+
+/**
+ * Fails when a Fire TV release's ARMv7 APKs (the armeabi-v7a split and the universal APK, the ones the Cube 3
+ * installs) lack the Blu-ray 3D library. scripts/build-firetv-mvc3d.sh builds it into the gitignored jniLibs;
+ * Gradle does not, and without it MVC films play in 2D.
+ */
+abstract class VerifyFiretvNativeLibrariesTask : DefaultTask() {
+    @get:InputFiles
+    abstract val apkFolder: DirectoryProperty
+
+    @get:Internal
+    abstract val builtArtifactsLoader: Property<BuiltArtifactsLoader>
+
+    @TaskAction
+    fun verify() {
+        val library = "lib/armeabi-v7a/libwholphinmvc3d.so"
+        val apks =
+            builtArtifactsLoader.get().load(apkFolder.get())
+                ?: throw GradleException("No APKs in ${apkFolder.get()}")
+        val armv7 =
+            apks.elements.filter { apk ->
+                apk.filters.none { it.filterType == FilterConfiguration.FilterType.ABI && it.identifier != "armeabi-v7a" }
+            }
+        if (armv7.isEmpty()) throw GradleException("No armeabi-v7a APK in ${apkFolder.get()}")
+        armv7.forEach { apk ->
+            ZipFile(apk.outputFile).use { zip ->
+                if (zip.getEntry(library) == null) {
+                    throw GradleException(
+                        "${File(apk.outputFile).name} lacks $library: run scripts/build-firetv-mvc3d.sh first",
+                    )
+                }
+            }
+            logger.lifecycle("${File(apk.outputFile).name}: $library")
+        }
     }
 }
 
