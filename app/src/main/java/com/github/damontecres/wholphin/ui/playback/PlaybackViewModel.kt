@@ -848,8 +848,11 @@ class PlaybackViewModel
                     // If it plays 2D after all (no 3D session), the rate is switched just before its 2D decoder
                     // is made, before the audio starts (a switch while it plays puts passthrough out of sync).
                     val mvc3dFilm =
-                        source.video3dFormat == Video3dFormat.MVC &&
-                            Mvc3d.enabled(preferences.appPreferences.experimentalPreferences)
+                        mvc3dDefersRefreshRate(
+                            source.video3dFormat,
+                            playback.backend,
+                            transcodeType,
+                        ) { Mvc3d.enabled(preferences.appPreferences.experimentalPreferences) }
                     if (mvc3dFilm) {
                         Timber.i("3D: Blu-ray 3D film: no refresh rate switch unless it plays 2D")
                         Mvc3d.before2d {
@@ -1901,6 +1904,22 @@ class PlaybackViewModel
             }
         }
     }
+
+/**
+ * Whether the refresh rate switch before playback is left to the MVC 3D helper: only for a Blu-ray 3D film (Jellyfin's
+ * MVC tag) that ExoPlayer direct plays with 3D on ([mvc3dEnabled]), the one way it can play in 3D. MPV, transcodes and
+ * remuxes play 2D: they switch as usual, before playback.
+ */
+internal fun mvc3dDefersRefreshRate(
+    video3dFormat: Video3dFormat?,
+    backend: PlayerBackend,
+    playMethod: PlayMethod,
+    mvc3dEnabled: () -> Boolean,
+): Boolean =
+    video3dFormat == Video3dFormat.MVC &&
+        backend == PlayerBackend.EXO_PLAYER &&
+        playMethod == PlayMethod.DIRECT_PLAY &&
+        mvc3dEnabled()
 
 /** How a 3D DirectPlay retry after a playback error resumes, see [mvc3dRetry]. */
 internal enum class Mvc3dRetry {
