@@ -868,6 +868,8 @@ class PlaybackViewModel
                         switchRefreshRate()
                     }
                     withContext(WholphinDispatchers.Main) {
+                        // (attached again if this title plays an MVC track)
+                        Mvc3dDiagnostics.detach(context, player)
                         // TODO, don't need to release & recreate when switching streams
                         this@PlaybackViewModel.activityListener?.let {
                             it.release()
@@ -1591,6 +1593,7 @@ class PlaybackViewModel
         fun release() {
             Timber.v("release")
             Mvc3d.before2d(null)
+            Mvc3dDiagnostics.detach(context, null)
             disconnectPlayer()
             activityListener = null
         }

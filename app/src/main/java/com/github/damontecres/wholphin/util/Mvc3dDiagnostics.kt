@@ -13,6 +13,7 @@ import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
@@ -30,8 +31,8 @@ import java.util.Locale
  * frame packing re-plugs HDMI audio), kept in memory and written to a report when 3D playback fails - e.g. a start
  * that sticks because the audio never begins - so the cause can still be found after the system and kernel logs
  * have rolled over. Reports: `<external files>/mvc3d-diag/` (`/sdcard/Android/data/<package>/files/mvc3d-diag/`),
- * the last [MAX_REPORTS]. Only for MVC playback: HDMI from the first 3D session start, a player once it plays an
- * MVC track.
+ * the last [MAX_REPORTS]. Only for MVC playback: HDMI from a 3D session start, a player once it plays an MVC
+ * track, each until the next title starts ([detach]).
  */
 internal object Mvc3dDiagnostics {
     private const val MAX_EVENTS = 400
@@ -39,7 +40,7 @@ internal object Mvc3dDiagnostics {
     private const val LOGCAT_LINES = "4000"
 
     private val events = ArrayDeque<String>()
-    private var hdmiReceiverRegistered = false
+    private var hdmiReceiver: BroadcastReceiver? = null
 
     /** One line of the record (and of the log). */
     @Synchronized
@@ -57,6 +58,18 @@ internal object Mvc3dDiagnostics {
         player.removeAnalyticsListener(Listener)
         player.addAnalyticsListener(Listener)
         watchHdmi(context)
+    }
+
+    /**
+     * Stops recording [player]'s events (on its application thread) and HDMI audio plugs: a new title starts, which
+     * attaches them again if it plays an MVC track. The record is kept for a later report.
+     */
+    fun detach(
+        context: Context,
+        player: Player?,
+    ) {
+        (player as? ExoPlayer)?.removeAnalyticsListener(Listener)
+        unwatchHdmi(context)
     }
 
     /** Writes a report (in the background): [reason], the record, the HDMI audio devices, this app's recent log. */
@@ -122,25 +135,34 @@ internal object Mvc3dDiagnostics {
     /** Records HDMI audio plugs from now on (the switch to frame packing re-plugs HDMI audio). */
     @Synchronized
     fun watchHdmi(context: Context) {
-        if (hdmiReceiverRegistered) return
-        hdmiReceiverRegistered = true
+        if (hdmiReceiver != null) return
+        val receiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(
+                    context: Context?,
+                    intent: Intent?,
+                ) {
+                    if (intent?.action == AudioManager.ACTION_HDMI_AUDIO_PLUG && !isInitialStickyBroadcast) {
+                        note("HDMI audio ${plug(intent)}")
+                    }
+                }
+            }
+        hdmiReceiver = receiver
         val sticky =
             ContextCompat.registerReceiver(
                 context.applicationContext,
-                object : BroadcastReceiver() {
-                    override fun onReceive(
-                        context: Context?,
-                        intent: Intent?,
-                    ) {
-                        if (intent?.action == AudioManager.ACTION_HDMI_AUDIO_PLUG && !isInitialStickyBroadcast) {
-                            note("HDMI audio ${plug(intent)}")
-                        }
-                    }
-                },
+                receiver,
                 IntentFilter(AudioManager.ACTION_HDMI_AUDIO_PLUG),
                 ContextCompat.RECEIVER_EXPORTED,
             )
         if (sticky != null) note("HDMI audio (current) ${plug(sticky)}")
+    }
+
+    @Synchronized
+    private fun unwatchHdmi(context: Context) {
+        val receiver = hdmiReceiver ?: return
+        hdmiReceiver = null
+        runCatching { context.applicationContext.unregisterReceiver(receiver) }
     }
 
     private fun plug(intent: Intent): String =
