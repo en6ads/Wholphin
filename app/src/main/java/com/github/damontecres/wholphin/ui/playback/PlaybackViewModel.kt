@@ -882,11 +882,13 @@ class PlaybackViewModel
                             previous?.playMethod == PlayMethod.DIRECT_PLAY &&
                                 transcodeType != PlayMethod.DIRECT_PLAY &&
                                 exoPlayer != null && exoPlayer.surfaceSize.width > 0 && FireTvFel.available() &&
-                                (currentPlayer.value?.nativeP7Track?.value != null ||
-                                    exoPlayer.videoFormat?.let(DolbyVisionProfile7Conversion::isProfile7) == true ||
-                                    previous.mediaSourceInfo.mediaStreams.orEmpty().any {
-                                        it.type == MediaStreamType.VIDEO && it.dvProfile == 7
-                                    })
+                                (
+                                    currentPlayer.value?.nativeP7Track?.value != null ||
+                                        exoPlayer.videoFormat?.let(DolbyVisionProfile7Conversion::isProfile7) == true ||
+                                        previous.mediaSourceInfo.mediaStreams.orEmpty().any {
+                                            it.type == MediaStreamType.VIDEO && it.dvProfile == 7
+                                        }
+                                )
                         if (replaceSurface) replaceVideoSurface()
 
                         val playbackItemState = PlaybackItemState(playback)
@@ -1186,7 +1188,10 @@ class PlaybackViewModel
             }
         }
 
-        override fun onSurfaceSizeChanged(width: Int, height: Int) {
+        override fun onSurfaceSizeChanged(
+            width: Int,
+            height: Int,
+        ) {
             if (width > 0 && height > 0) pendingVideoSurface?.complete(Unit)
         }
 

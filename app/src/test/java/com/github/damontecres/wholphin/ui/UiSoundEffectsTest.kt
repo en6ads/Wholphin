@@ -19,8 +19,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [28])
 class UiSoundEffectsTest {
-    private fun themedContext(): Context =
-        ContextThemeWrapper(ApplicationProvider.getApplicationContext(), R.style.Theme_Wholphin)
+    private fun themedContext(): Context = ContextThemeWrapper(ApplicationProvider.getApplicationContext(), R.style.Theme_Wholphin)
 
     @Test fun appAndDialogViewHostsDisableAutomaticSounds() {
         val context = themedContext()
@@ -45,12 +44,13 @@ class UiSoundEffectsTest {
     }
 
     @Test fun explicitClicksDoNotRequestTheAudioService() {
-        val context = object : ContextWrapper(themedContext()) {
-            override fun getSystemService(name: String): Any? {
-                check(name != Context.AUDIO_SERVICE) { "UI click requested the audio service" }
-                return super.getSystemService(name)
+        val context =
+            object : ContextWrapper(themedContext()) {
+                override fun getSystemService(name: String): Any? {
+                    check(name != Context.AUDIO_SERVICE) { "UI click requested the audio service" }
+                    return super.getSystemService(name)
+                }
             }
-        }
         playOnClickSound(context)
     }
 }
