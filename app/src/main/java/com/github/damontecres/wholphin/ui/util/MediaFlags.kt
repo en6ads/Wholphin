@@ -85,6 +85,7 @@ object MediaFlags {
         // Match AF3's Image_Furniture_SourceQuality rules against the full file path.
         // A selected version's path takes precedence over the library item's default path.
         val path = (source?.path?.takeIf { it.isNotBlank() } ?: itemPath).orEmpty().lowercase(Locale.ROOT)
+
         fun containsAny(vararg markers: String) = markers.any { path.contains(it) }
         val is4k =
             containsAny("4k", "2160p", "uhd", "ultrahd", "ultra hd") ||
@@ -102,17 +103,41 @@ object MediaFlags {
         }
         // Order matters: UHD disc before web, HD DVD before generic DVD, and SDTV before HDTV.
         return when {
-            is4k && containsAny("remux", "blu-ray", "bluray", "bdrip", "brrip", "bdmv", "bd66", "bd100") ->
+            is4k && containsAny("remux", "blu-ray", "bluray", "bdrip", "brrip", "bdmv", "bd66", "bd100") -> {
                 flag("source/ultrahd", "UHD Blu-ray")
-            containsAny("webtv", "web-tv") -> flag("source/webtv", "Web TV")
-            containsAny("web-dl", "webdl", "webrip", "web-rip") -> flag("source/web-dl", "WEB-DL / WEBRip")
-            containsAny("hddvd", "hd-dvd", "hd dvd") -> flag("source/hddvd", "HD DVD")
-            containsAny("remux", "blu-ray", "bluray", "bdrip", "brrip", "bd25", "bd50", "bdmv") ->
+            }
+
+            containsAny("webtv", "web-tv") -> {
+                flag("source/webtv", "Web TV")
+            }
+
+            containsAny("web-dl", "webdl", "webrip", "web-rip") -> {
+                flag("source/web-dl", "WEB-DL / WEBRip")
+            }
+
+            containsAny("hddvd", "hd-dvd", "hd dvd") -> {
+                flag("source/hddvd", "HD DVD")
+            }
+
+            containsAny("remux", "blu-ray", "bluray", "bdrip", "brrip", "bd25", "bd50", "bdmv") -> {
                 flag("source/bluray", "Blu-ray")
-            containsAny("dvd") || path.endsWith(".ifo") || path.endsWith(".iso") -> flag("source/dvd", "DVD")
-            containsAny("sdtv", "sd-tv", "pdtv") -> flag("source/sdtv", "SDTV")
-            containsAny("hdtv", "dsr") -> flag("source/hdtv", "HDTV")
-            else -> null
+            }
+
+            containsAny("dvd") || path.endsWith(".ifo") || path.endsWith(".iso") -> {
+                flag("source/dvd", "DVD")
+            }
+
+            containsAny("sdtv", "sd-tv", "pdtv") -> {
+                flag("source/sdtv", "SDTV")
+            }
+
+            containsAny("hdtv", "dsr") -> {
+                flag("source/hdtv", "HDTV")
+            }
+
+            else -> {
+                null
+            }
         }
     }
 
@@ -127,16 +152,29 @@ object MediaFlags {
             val key =
                 when {
                     atmos -> "atmos"
+
                     dtsx -> "dtsx"
-                    auro3d.containsMatchIn(profile) || auro3d.containsMatchIn(codec) || auro3d.containsMatchIn(stream.title.orEmpty()) -> "auro-3d"
+
+                    auro3d.containsMatchIn(
+                        profile,
+                    ) || auro3d.containsMatchIn(codec) || auro3d.containsMatchIn(stream.title.orEmpty()) -> "auro-3d"
+
                     profile.contains("DTS", true) && profile.contains("MA", true) -> "dtshd_ma"
+
                     profile.contains("DTS", true) && (profile.contains("HRA", true) || profile.contains("HD H", true)) -> "dtshd_hra"
+
                     codec.startsWith("pcm_") -> "pcm"
+
                     codec == "dts" || codec == "dca" -> "dts"
+
                     codec == "aif" || codec == "aifc" -> "aiff"
+
                     codec == "mp3float" -> "mp3"
+
                     codec == "ogg" -> "vorbis"
+
                     codec == "wavpack" -> "wv"
+
                     else -> codec
                 }
             val label =

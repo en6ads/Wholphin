@@ -99,7 +99,12 @@ class MediaFlagsTest {
         val original = AppPreferences.getDefaultInstance()
         assertEquals(MediaIconStyle.ICON_COLOR, InterfaceCustomization(original).mediaIconStyle)
         for (enabled in listOf(false, true)) {
-            val legacy = original.toBuilder().setInterfacePreferences(InterfacePreferences.newBuilder().setColoredMediaIcons(enabled)).build()
+            val legacy =
+                original
+                    .toBuilder()
+                    .setInterfacePreferences(
+                        InterfacePreferences.newBuilder().setColoredMediaIcons(enabled),
+                    ).build()
             assertEquals(enabled, InterfaceCustomization(legacy).showMediaIcons)
             for (style in listOf(MediaIconStyle.ICON_COLOR, MediaIconStyle.ICON_MONOCHROME, MediaIconStyle.ICON_TEXT)) {
                 val updated = AppPreference.MediaIcons.setter(legacy, style)
@@ -182,5 +187,4 @@ class MediaFlagsTest {
         )
         assertEquals("source/dvd", MediaFlags.source(source.copy(videoType = VideoType.DVD))?.artwork)
     }
-
 }

@@ -46,4 +46,3 @@ if(DVFP_BUILD_TEST)
   # ANativeActivity_onCreate must stay visible
   target_link_options(dvfptest PRIVATE -u ANativeActivity_onCreate -Wl,-z,max-page-size=16384)
 endif()
-

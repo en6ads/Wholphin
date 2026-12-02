@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -250,74 +250,118 @@ private fun staticLuminance(bytes: ByteArray?): Pair<String?, String?>? {
 private val layerName = Regex("""\b(?:FEL|MEL)\b""")
 
 private fun videoCodecLabel(format: Format): String? {
-    val codec = format.codecs?.substringBefore(',')?.trim()?.lowercase(Locale.ROOT)
+    val codec =
+        format.codecs
+            ?.substringBefore(',')
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
     return when (codec?.substringBefore('.')) {
-        "dvhe", "dvh1" -> "HEVC"
-        "dvav", "dva1" -> "H.264"
-        "dav1" -> "AV1"
-        else -> when (val mime = format.sampleMimeType ?: MimeTypes.getVideoMediaMimeType(format.codecs)) {
-            MimeTypes.VIDEO_H265 -> "HEVC"
-            MimeTypes.VIDEO_H264 -> "H.264"
-            MimeTypes.VIDEO_H263 -> "H.263"
-            MimeTypes.VIDEO_H266 -> "VVC"
-            MimeTypes.VIDEO_AV1 -> "AV1"
-            MimeTypes.VIDEO_VP9 -> "VP9"
-            MimeTypes.VIDEO_VP8 -> "VP8"
-            MimeTypes.VIDEO_MPEG2 -> "MPEG-2"
-            MimeTypes.VIDEO_MP4V -> "MPEG-4 Visual"
-            MimeTypes.VIDEO_VC1 -> "VC-1"
-            MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"
-            else -> codec ?: mime?.substringAfter('/')
+        "dvhe", "dvh1" -> {
+            "HEVC"
+        }
+
+        "dvav", "dva1" -> {
+            "H.264"
+        }
+
+        "dav1" -> {
+            "AV1"
+        }
+
+        else -> {
+            when (val mime = format.sampleMimeType ?: MimeTypes.getVideoMediaMimeType(format.codecs)) {
+                MimeTypes.VIDEO_H265 -> "HEVC"
+                MimeTypes.VIDEO_H264 -> "H.264"
+                MimeTypes.VIDEO_H263 -> "H.263"
+                MimeTypes.VIDEO_H266 -> "VVC"
+                MimeTypes.VIDEO_AV1 -> "AV1"
+                MimeTypes.VIDEO_VP9 -> "VP9"
+                MimeTypes.VIDEO_VP8 -> "VP8"
+                MimeTypes.VIDEO_MPEG2 -> "MPEG-2"
+                MimeTypes.VIDEO_MP4V -> "MPEG-4 Visual"
+                MimeTypes.VIDEO_VC1 -> "VC-1"
+                MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"
+                else -> codec ?: mime?.substringAfter('/')
+            }
         }
     }
 }
 
-private fun decoderLabel(name: String, codec: String?): String {
+private fun decoderLabel(
+    name: String,
+    codec: String?,
+): String {
     val id = name.lowercase(Locale.ROOT)
     val format = if ("dolby-vision" in id || "dvhe" in id) "Dolby Vision" else codec
     return when {
-        id.startsWith("omx.amlogic.") || id.startsWith("c2.amlogic.") ->
+        id.startsWith("omx.amlogic.") || id.startsWith("c2.amlogic.") -> {
             listOfNotNull("Amlogic", format, "(HW)").joinToString(" ")
+        }
+
         id.startsWith("omx.google.") || id.startsWith("c2.android.") ||
-            id.startsWith("c2.google.") -> listOfNotNull("Android", format, "(SW)").joinToString(" ")
-        id.startsWith("ffmpeg") -> listOfNotNull("FFmpeg", format, "(SW)").joinToString(" ")
-        else -> name
+            id.startsWith("c2.google.") -> {
+            listOfNotNull("Android", format, "(SW)").joinToString(" ")
+        }
+
+        id.startsWith("ffmpeg") -> {
+            listOfNotNull("FFmpeg", format, "(SW)").joinToString(" ")
+        }
+
+        else -> {
+            name
+        }
     }
 }
 
-private fun audioStreamLabel(format: Format, source: MediaStream?): String {
+private fun audioStreamLabel(
+    format: Format,
+    source: MediaStream?,
+): String {
     val mime = format.sampleMimeType ?: MimeTypes.getAudioMediaMimeType(format.codecs)
-    val codec = when (mime) {
-        MimeTypes.AUDIO_TRUEHD -> "Dolby TrueHD"
-        MimeTypes.AUDIO_AC3 -> "Dolby Digital"
-        MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Digital Plus"
-        MimeTypes.AUDIO_AC4 -> "Dolby AC-4"
-        MimeTypes.AUDIO_DTS -> "DTS"
-        MimeTypes.AUDIO_DTS_HD -> source?.profile?.takeIf { it.startsWith("DTS", ignoreCase = true) } ?: "DTS-HD"
-        MimeTypes.AUDIO_DTS_X -> "DTS:X"
-        MimeTypes.AUDIO_DTS_EXPRESS -> "DTS Express"
-        MimeTypes.AUDIO_AAC -> "AAC"
-        MimeTypes.AUDIO_MPEG -> "MP3"
-        MimeTypes.AUDIO_MPEG_L1 -> "MP1"
-        MimeTypes.AUDIO_MPEG_L2 -> "MP2"
-        MimeTypes.AUDIO_RAW -> "PCM"
-        MimeTypes.AUDIO_OPUS -> "Opus"
-        MimeTypes.AUDIO_VORBIS -> "Vorbis"
-        else -> mime?.substringAfter('/')?.uppercase(Locale.ROOT) ?: format.codecs
-    }
+    val codec =
+        when (mime) {
+            MimeTypes.AUDIO_TRUEHD -> "Dolby TrueHD"
+            MimeTypes.AUDIO_AC3 -> "Dolby Digital"
+            MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Digital Plus"
+            MimeTypes.AUDIO_AC4 -> "Dolby AC-4"
+            MimeTypes.AUDIO_DTS -> "DTS"
+            MimeTypes.AUDIO_DTS_HD -> source?.profile?.takeIf { it.startsWith("DTS", ignoreCase = true) } ?: "DTS-HD"
+            MimeTypes.AUDIO_DTS_X -> "DTS:X"
+            MimeTypes.AUDIO_DTS_EXPRESS -> "DTS Express"
+            MimeTypes.AUDIO_AAC -> "AAC"
+            MimeTypes.AUDIO_MPEG -> "MP3"
+            MimeTypes.AUDIO_MPEG_L1 -> "MP1"
+            MimeTypes.AUDIO_MPEG_L2 -> "MP2"
+            MimeTypes.AUDIO_RAW -> "PCM"
+            MimeTypes.AUDIO_OPUS -> "Opus"
+            MimeTypes.AUDIO_VORBIS -> "Vorbis"
+            else -> mime?.substringAfter('/')?.uppercase(Locale.ROOT) ?: format.codecs
+        }
     // Prefer the actual source layout on direct play. For a count alone use Tiny PPI's conventions.
     val count = format.channelCount
     val layout = source?.takeIf { it.channels == count }?.channelLayout?.takeIf { it.isNotBlank() }
-    val channels = when (layout?.lowercase(Locale.ROOT)) {
-        "mono" -> "1.0"
-        "stereo" -> "2.0"
-        "quad" -> "4.0"
-        else -> layout ?: when (count) {
-            1, 2, 4, 5 -> "$count.0"
-            6, 7, 8, 10 -> "${count - 1}.1"
-            else -> count.takeIf { it > 0 }?.let { "$it ch" }
+    val channels =
+        when (layout?.lowercase(Locale.ROOT)) {
+            "mono" -> {
+                "1.0"
+            }
+
+            "stereo" -> {
+                "2.0"
+            }
+
+            "quad" -> {
+                "4.0"
+            }
+
+            else -> {
+                layout ?: when (count) {
+                    1, 2, 4, 5 -> "$count.0"
+                    6, 7, 8, 10 -> "${count - 1}.1"
+                    else -> count.takeIf { it > 0 }?.let { "$it ch" }
+                }
+            }
         }
-    }
     val stream = listOfNotNull(codec, channels).joinToString(" ").ifBlank { null }
     val rate = format.sampleRate.takeIf { it > 0 }?.let { "${decimal(it / 1000.0)} kHz" }
     return listOfNotNull(stream, rate).joinToString(" · ")
@@ -325,16 +369,17 @@ private fun audioStreamLabel(format: Format, source: MediaStream?): String {
 
 private fun audioSinkLabel(encoding: Int): String {
     if (Util.isEncodingLinearPcm(encoding)) return "PCM"
-    val codec = when (encoding) {
-        C.ENCODING_DOLBY_TRUEHD -> "Dolby TrueHD"
-        C.ENCODING_AC3 -> "Dolby Digital"
-        C.ENCODING_E_AC3 -> "Dolby Digital Plus"
-        C.ENCODING_E_AC3_JOC -> "Dolby Digital Plus (Atmos)"
-        C.ENCODING_AC4 -> "Dolby AC-4"
-        C.ENCODING_DTS -> "DTS"
-        C.ENCODING_DTS_HD -> "DTS-HD"
-        else -> Util.getEncodingString(encoding).removePrefix("ENCODING_").uppercase(Locale.ROOT)
-    }
+    val codec =
+        when (encoding) {
+            C.ENCODING_DOLBY_TRUEHD -> "Dolby TrueHD"
+            C.ENCODING_AC3 -> "Dolby Digital"
+            C.ENCODING_E_AC3 -> "Dolby Digital Plus"
+            C.ENCODING_E_AC3_JOC -> "Dolby Digital Plus (Atmos)"
+            C.ENCODING_AC4 -> "Dolby AC-4"
+            C.ENCODING_DTS -> "DTS"
+            C.ENCODING_DTS_HD -> "DTS-HD"
+            else -> Util.getEncodingString(encoding).removePrefix("ENCODING_").uppercase(Locale.ROOT)
+        }
     return "Passthrough · $codec"
 }
 
