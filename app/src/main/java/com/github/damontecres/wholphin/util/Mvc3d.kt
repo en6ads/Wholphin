@@ -19,7 +19,10 @@ import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.ParserException
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 import java.nio.ByteBuffer
 import java.util.PriorityQueue
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Blu-ray 3D (H.264 MVC, MakeMKV Matroska: both views in each block, an mvcC mapping) played
@@ -66,6 +70,22 @@ object Mvc3d {
 
     /** Whether MVC tracks are played in 3D: the helper available and the experimental setting on. */
     fun enabled(experimental: ExperimentalPreferences): Boolean = experimental.enabled { mvcFramePacking } && available()
+
+    private val before2dHook = AtomicReference<(() -> Unit)?>(null)
+
+    /**
+     * [hook] runs once, on the playback thread, just before the next video decoder that plays 2D is made on a player
+     * made with 3D on (a 2D track, or an MVC track whose 3D session did not start: its base view). Playback, audio
+     * included, waits for it, as for a 3D session start: a Blu-ray 3D film that left the refresh rate switch to the
+     * helper switches there, before its audio starts. null: none.
+     */
+    fun before2d(hook: (() -> Unit)?) {
+        before2dHook.set(hook)
+    }
+
+    internal fun runBefore2d() {
+        before2dHook.getAndSet(null)?.invoke()
+    }
 
     /** How long a new session waits for the earlier one to put the display back (it takes about 4 s). */
     private const val EARLIER_SESSION_WAIT_MS = 10_000L
@@ -645,6 +665,30 @@ private class MvcSniffingExtractor(
     }
 }
 
+/**
+ * The video renderer with Blu-ray 3D on. MVC tracks are never tunneled: [Mvc3dCodecAdapter] needs the renderer's
+ * release times. Every other track keeps the tunneling setting.
+ */
+class Mvc3dVideoRenderer(
+    builder: MediaCodecVideoRenderer.Builder,
+) : MediaCodecVideoRenderer(builder) {
+    override fun supportsFormat(
+        mediaCodecSelector: MediaCodecSelector,
+        format: Format,
+    ): Int {
+        val c = super.supportsFormat(mediaCodecSelector, format)
+        if (!Mvc3d.isMvc(format)) return c
+        return RendererCapabilities.create(
+            RendererCapabilities.getFormatSupport(c),
+            RendererCapabilities.getAdaptiveSupport(c),
+            RendererCapabilities.TUNNELING_NOT_SUPPORTED,
+            RendererCapabilities.getHardwareAccelerationSupport(c),
+            RendererCapabilities.getDecoderSupport(c),
+            RendererCapabilities.getAudioOffloadSupport(c),
+        )
+    }
+}
+
 /** MVC tracks to [Mvc3dCodecAdapter] when the 3D session starts; everything else (and a failed start) to [delegate]. */
 class Mvc3dCodecAdapterFactory(
     private val context: Context,
@@ -653,7 +697,7 @@ class Mvc3dCodecAdapterFactory(
     override fun createAdapter(configuration: MediaCodecAdapter.Configuration): MediaCodecAdapter {
         val f = configuration.format
         if (!Mvc3d.isMvc(f) || f.drmInitData != null || configuration.surface == null || !Mvc3d.available()) {
-            return delegate.createAdapter(configuration)
+            return create2d(configuration)
         }
         val w = if (f.width > 0) f.width else 1920
         val h = if (f.height > 0) f.height else 1080
@@ -667,10 +711,11 @@ class Mvc3dCodecAdapterFactory(
                     .refreshRate
             }.getOrNull()?.takeIf { it > 10f } ?: 59.94f
         val compUs = (0.8 * 1_000_000.0 / refresh).toInt()
+        Mvc3dDiagnostics.watchHdmi(context)
         val session = Mvc3d.startSession(w, h, compUs, Mvc3d.isRightFirst(f))
         if (session == null) {
             Timber.w("3D: session did not start: 2D (base view)")
-            return delegate.createAdapter(configuration)
+            return create2d(configuration)
         }
         val csd =
             buildList {
@@ -683,6 +728,11 @@ class Mvc3dCodecAdapterFactory(
                 0
             }
         return Mvc3dCodecAdapter(session, w, h, maxOf(maxIn * 2, 6 shl 20), csd)
+    }
+
+    private fun create2d(configuration: MediaCodecAdapter.Configuration): MediaCodecAdapter {
+        Mvc3d.runBefore2d()
+        return delegate.createAdapter(configuration)
     }
 }
 

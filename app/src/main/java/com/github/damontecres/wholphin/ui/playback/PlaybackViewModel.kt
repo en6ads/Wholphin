@@ -107,9 +107,11 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
@@ -828,22 +830,39 @@ class PlaybackViewModel
                             subtitleIndex = subtitleIndex ?: TrackIndex.DISABLED,
                         )
 
+                    val switchRefreshRate: suspend () -> Unit = {
+                        preferences.appPreferences.playbackPreferences.let { prefs ->
+                            source.mediaStreams
+                                ?.firstOrNull { it.type == MediaStreamType.VIDEO }
+                                ?.let { stream ->
+                                    refreshRateService.changeRefreshRate(
+                                        stream = stream,
+                                        switchRefreshRate = prefs.refreshRateSwitching,
+                                        switchResolution = prefs.resolutionSwitching,
+                                    )
+                                }
+                        }
+                    }
                     // A Blu-ray 3D film played in 3D: the MVC 3D helper sets the display itself (1080p24 frame
                     // packed) in one mode change; switching to the film's rate here first would make it two.
+                    // If it plays 2D after all (no 3D session), the rate is switched just before its 2D decoder
+                    // is made, before the audio starts (a switch while it plays puts passthrough out of sync).
                     val mvc3dFilm =
                         source.video3dFormat == Video3dFormat.MVC &&
                             Mvc3d.enabled(preferences.appPreferences.experimentalPreferences)
-                    if (mvc3dFilm) Timber.i("3D: Blu-ray 3D film: no refresh rate switch, the 3D helper sets the display")
-                    preferences.appPreferences.playbackPreferences.takeUnless { mvc3dFilm }?.let { prefs ->
-                        source.mediaStreams
-                            ?.firstOrNull { it.type == MediaStreamType.VIDEO }
-                            ?.let { stream ->
-                                refreshRateService.changeRefreshRate(
-                                    stream = stream,
-                                    switchRefreshRate = prefs.refreshRateSwitching,
-                                    switchResolution = prefs.resolutionSwitching,
-                                )
+                    if (mvc3dFilm) {
+                        Timber.i("3D: Blu-ray 3D film: no refresh rate switch unless it plays 2D")
+                        Mvc3d.before2d {
+                            Timber.i("3D: the film plays 2D: refresh rate switch first")
+                            try {
+                                runBlocking { withTimeoutOrNull(MVC_2D_SWITCH_TIMEOUT_MS) { switchRefreshRate() } }
+                            } catch (e: Exception) {
+                                Timber.w(e, "3D: refresh rate switch for 2D failed")
                             }
+                        }
+                    } else {
+                        Mvc3d.before2d(null)
+                        switchRefreshRate()
                     }
                     withContext(WholphinDispatchers.Main) {
                         // TODO, don't need to release & recreate when switching streams
@@ -1473,10 +1492,11 @@ class PlaybackViewModel
             _state.update { it.copy(subtitleCues = cueGroup.cues) }
         }
 
-        // A Blu-ray 3D (MVC) title is only 3D in DirectPlay (a transcode is 2D), so a source/container
-        // error there is retried in DirectPlay a little further on instead of falling back to transcoding.
-        // So is ExoPlayer's stuck-player check (no progress for 10 s): seen once when the audio did not
-        // start after the HDMI switch to frame packing; a retry starts the 3D session again.
+        // A Blu-ray 3D (MVC) title is only 3D in DirectPlay (a transcode is 2D), so an error there is retried
+        // in DirectPlay instead of falling back to transcoding: a network error where it stopped, damaged
+        // media (a malformed container) a little further on each time. So is ExoPlayer's stuck-player check
+        // (no progress for 10 s), where it stopped: seen once when the audio did not start after the HDMI
+        // switch to frame packing; a retry starts the 3D session again.
         private var mvcPlaybackItemId: UUID? = null
         private var mvcRetries = 0
         private var mvcLastRetryMs = 0L
@@ -1493,34 +1513,16 @@ class PlaybackViewModel
             if (!Mvc3d.supported || mvcPlaybackItemId == null || mvcPlaybackItemId != itemId) return false
             // what led to it, kept for later (the system logs roll over within minutes)
             Mvc3dDiagnostics.report(context, "${error.errorCodeName}: ${error.cause ?: error.message}")
-            val recoverable =
-                when (error.errorCode) {
-                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
-                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-                    PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
-                    PlaybackException.ERROR_CODE_UNSPECIFIED,
-                    -> {
-                        true
-                    }
-
-                    else -> {
-                        generateSequence<Throwable>(error) { it.cause }.any {
-                            it is ParserException || it is StuckPlayerException
-                        }
-                    }
-                }
-            if (!recoverable) return false
+            val retry = mvc3dRetry(error)
+            if (retry == Mvc3dRetry.NONE) return false
             val now = SystemClock.elapsedRealtime()
             if (now - mvcLastRetryMs > MVC_RETRY_RESET_MS) mvcRetries = 0
             if (mvcRetries >= MVC_RETRY_SKIP_MS.size) {
                 Timber.w("3D: DirectPlay retries used up, falling back")
                 return false
             }
-            val skip = MVC_RETRY_SKIP_MS[mvcRetries++]
+            val skip = if (retry == Mvc3dRetry.FURTHER_ON) MVC_RETRY_SKIP_MS[mvcRetries] else 0L
+            mvcRetries++
             mvcLastRetryMs = now
             val duration = player.duration
             var pos = player.currentPosition + skip
@@ -1585,6 +1587,7 @@ class PlaybackViewModel
 
         fun release() {
             Timber.v("release")
+            Mvc3d.before2d(null)
             disconnectPlayer()
             activityListener = null
         }
@@ -1729,7 +1732,10 @@ class PlaybackViewModel
             format: Format,
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
-            if (Mvc3d.isMvc(format)) mvcPlaybackItemId = itemId
+            if (Mvc3d.isMvc(format)) {
+                mvcPlaybackItemId = itemId
+                (player as? ExoPlayer)?.let { Mvc3dDiagnostics.attach(context, it) }
+            }
             decoderReuseEvaluation?.let { decoder ->
                 if (decoder.result != DecoderReuseEvaluation.REUSE_RESULT_NO) {
                     Timber.d("onVideoInputFormatChanged: decoder=${decoder.decoderName}")
@@ -1896,6 +1902,47 @@ class PlaybackViewModel
         }
     }
 
-/** How far past the error position each 3D DirectPlay retry seeks; retries reset after a quiet 2 minutes. */
+/** How a 3D DirectPlay retry after a playback error resumes, see [mvc3dRetry]. */
+internal enum class Mvc3dRetry {
+    /** Not retried in DirectPlay. */
+    NONE,
+
+    /** Where it stopped: a network error, ExoPlayer's stuck-player check. */
+    HERE,
+
+    /** A little further on each time ([MVC_RETRY_SKIP_MS]): damaged media. */
+    FURTHER_ON,
+}
+
+internal fun mvc3dRetry(error: PlaybackException): Mvc3dRetry {
+    val causes = generateSequence<Throwable>(error) { it.cause }
+    return when {
+        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+            // (a read past the end of the file: a corrupt element size)
+            error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+            causes.any { it is ParserException } -> Mvc3dRetry.FURTHER_ON
+
+        error.errorCode in MVC_RETRY_HERE_ERRORS || causes.any { it is StuckPlayerException } -> Mvc3dRetry.HERE
+
+        else -> Mvc3dRetry.NONE
+    }
+}
+
+private val MVC_RETRY_HERE_ERRORS =
+    setOf(
+        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        PlaybackException.ERROR_CODE_UNSPECIFIED,
+    )
+
+/**
+ * How far past the error position each 3D DirectPlay retry after damaged media seeks (other errors retry where they
+ * stopped); retries reset after a quiet 2 minutes.
+ */
 private val MVC_RETRY_SKIP_MS = longArrayOf(1_000L, 3_000L, 8_000L, 20_000L)
 private const val MVC_RETRY_RESET_MS = 120_000L
+
+/** At most how long a Blu-ray 3D film that plays 2D waits for its refresh rate switch (display, HDMI audio). */
+private const val MVC_2D_SWITCH_TIMEOUT_MS = 15_000L

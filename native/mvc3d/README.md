@@ -34,4 +34,5 @@ Set `ANDROID_NDK_HOME` to NDK r28c and run:
 ```
 
 The native build produces a gitignored `libwholphinmvc3d.so` for the Cube's 32-bit Android userspace. Builds
-without it use upstream playback behaviour.
+without it use upstream playback behaviour. A release needs it: `./gradlew :app:assembleFiretvRelease` fails if
+the ARMv7 APKs lack it (see `native/README.md`, Release build).

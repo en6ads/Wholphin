@@ -55,8 +55,8 @@ import com.github.damontecres.wholphin.util.HdmiReconnectAudioSink
 import com.github.damontecres.wholphin.util.Hdr10PlusMaskingFilter
 import com.github.damontecres.wholphin.util.Mvc3d
 import com.github.damontecres.wholphin.util.Mvc3dCodecAdapterFactory
-import com.github.damontecres.wholphin.util.Mvc3dDiagnostics
 import com.github.damontecres.wholphin.util.Mvc3dExtractorsFactory
+import com.github.damontecres.wholphin.util.Mvc3dVideoRenderer
 import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.google.common.util.concurrent.Futures
@@ -196,8 +196,7 @@ class PlayerFactory
                         val trackSelector =
                             createTrackSelector(
                                 // Native FEL requires app-controlled video scheduling.
-                                // (so does Blu-ray 3D's, when it is on)
-                                tunneling = if (FireTvFel.available() || mvc3d) false else tunneling,
+                                tunneling = if (FireTvFel.available()) false else tunneling,
                                 disableAudioOffload = disableAudioOffload,
                             )
 
@@ -211,7 +210,6 @@ class PlayerFactory
                                 if (BuildConfig.DEBUG && FireTvFel.available()) {
                                     addAnalyticsListener(FireTvFelAnalyticsListener())
                                 }
-                                if (mvc3d) Mvc3dDiagnostics.attach(context, this)
                                 assHandler?.init(this)
                                 withContext(WholphinDispatchers.Main) {
                                     setAudioAttributes(
@@ -444,7 +442,7 @@ class WholphinRenderersFactory(
                     false,
                 )
         }
-        out.add(videoRendererBuilder.build())
+        out.add(if (mvc3d) Mvc3dVideoRenderer(videoRendererBuilder) else videoRendererBuilder.build())
 
         if (extensionRendererMode == EXTENSION_RENDERER_MODE_OFF) {
             return

@@ -30,7 +30,8 @@ import java.util.Locale
  * frame packing re-plugs HDMI audio), kept in memory and written to a report when 3D playback fails - e.g. a start
  * that sticks because the audio never begins - so the cause can still be found after the system and kernel logs
  * have rolled over. Reports: `<external files>/mvc3d-diag/` (`/sdcard/Android/data/<package>/files/mvc3d-diag/`),
- * the last [MAX_REPORTS]. Only attached to players made with Blu-ray 3D on.
+ * the last [MAX_REPORTS]. Only for MVC playback: HDMI from the first 3D session start, a player once it plays an
+ * MVC track.
  */
 internal object Mvc3dDiagnostics {
     private const val MAX_EVENTS = 400
@@ -48,13 +49,14 @@ internal object Mvc3dDiagnostics {
         Timber.i("3D diag: %s", what)
     }
 
-    /** Records [player]'s audio and playback events, and HDMI audio plugs, from now on. */
+    /** Records [player]'s audio and playback events, and HDMI audio plugs, from now on (once per player). */
     fun attach(
         context: Context,
         player: ExoPlayer,
     ) {
+        player.removeAnalyticsListener(Listener)
         player.addAnalyticsListener(Listener)
-        registerHdmiReceiver(context.applicationContext)
+        watchHdmi(context)
     }
 
     /** Writes a report (in the background): [reason], the record, the HDMI audio devices, this app's recent log. */
@@ -117,13 +119,14 @@ internal object Mvc3dDiagnostics {
             }.ifEmpty { listOf("(none)") }
     }
 
+    /** Records HDMI audio plugs from now on (the switch to frame packing re-plugs HDMI audio). */
     @Synchronized
-    private fun registerHdmiReceiver(context: Context) {
+    fun watchHdmi(context: Context) {
         if (hdmiReceiverRegistered) return
         hdmiReceiverRegistered = true
         val sticky =
             ContextCompat.registerReceiver(
-                context,
+                context.applicationContext,
                 object : BroadcastReceiver() {
                     override fun onReceive(
                         context: Context?,
