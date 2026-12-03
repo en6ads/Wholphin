@@ -515,6 +515,56 @@
     <string name="mvc_flip_eyes_off">Off: %1$s</string>
     <string name="mvc_left_eye_first">left eye first</string>
     <string name="mvc_right_eye_first">right eye first</string>
+    <string name="spatial_audio">Spatial audio (Omniphony)</string>
+    <string name="spatial_audio_summary">Omniphony\'s binaural rendering on headphones</string>
+    <string name="omniphony_binaural">Binaural rendering for headphones</string>
+    <string name="omniphony_binaural_summary">While wired, USB or Bluetooth headphones are connected, Omniphony renders surround, Atmos, DTS:X and Auro-3D for the ears. HDMI plays as before</string>
+    <string name="omniphony_objects">Render objects</string>
+    <string name="omniphony_objects_summary">Places Atmos and DTS:X objects and Auro-3D heights where they belong. Off: the player decodes them and only their channels are rendered</string>
+    <string name="omniphony_cascade">Cascade mode (12 virtual speakers)</string>
+    <string name="omniphony_cascade_summary">Renders objects to a virtual 7.1.4 room first, then to the ears: lighter on the CPU, a little less precise</string>
+    <string name="omniphony_response">Binaural response</string>
+    <string name="omniphony_response_measured">Measured head (KEMAR)</string>
+    <string name="omniphony_response_measured_summary">Omniphony\'s built-in HRTF, as CoreELEC\'s</string>
+    <string name="omniphony_response_prtf">Modelled ears (PRTF)</string>
+    <string name="omniphony_response_prtf_summary">A modelled head with ears</string>
+    <string name="omniphony_response_pinna">Modelled ears (pinna)</string>
+    <string name="omniphony_response_pinna_summary">A modelled outer ear whose strength and shape you can set</string>
+    <string name="omniphony_response_simple">Simple head (no ears)</string>
+    <string name="omniphony_response_simple_summary">More neutral, but no front, back or height</string>
+    <string name="omniphony_pinna_strength">Ear strength</string>
+    <string name="omniphony_pinna_shape">Ear shape</string>
+    <string name="omniphony_room">Room simulation</string>
+    <string name="omniphony_room_summary">Early reflections of a room around you</string>
+    <string name="omniphony_room_off">Off</string>
+    <string name="omniphony_room_small">Small room</string>
+    <string name="omniphony_room_medium">Medium room</string>
+    <string name="omniphony_room_large">Large room</string>
+    <string name="omniphony_reverb">Reverb amount</string>
+    <string name="omniphony_distance">Speaker distance</string>
+    <string name="omniphony_level">Binaural level</string>
+    <string name="omniphony_lfe">LFE boost</string>
+    <string name="omniphony_percent">%1$d%%</string>
+    <string name="omniphony_metres">%1$s m</string>
+    <string name="omniphony_db">%1$s dB</string>
+    <string-array name="omniphony_response_options">
+        <item>@string/omniphony_response_measured</item>
+        <item>@string/omniphony_response_prtf</item>
+        <item>@string/omniphony_response_pinna</item>
+        <item>@string/omniphony_response_simple</item>
+    </string-array>
+    <string-array name="omniphony_response_subtitles">
+        <item>@string/omniphony_response_measured_summary</item>
+        <item>@string/omniphony_response_prtf_summary</item>
+        <item>@string/omniphony_response_pinna_summary</item>
+        <item>@string/omniphony_response_simple_summary</item>
+    </string-array>
+    <string-array name="omniphony_room_options">
+        <item>@string/omniphony_room_off</item>
+        <item>@string/omniphony_room_small</item>
+        <item>@string/omniphony_room_medium</item>
+        <item>@string/omniphony_room_large</item>
+    </string-array>
 
     <string name="discover">Discover</string>
     <string name="request">Request</string>

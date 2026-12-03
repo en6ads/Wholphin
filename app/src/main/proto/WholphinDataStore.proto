@@ -256,6 +256,38 @@ message ExperimentalPreferences {
   bool mvc_frame_packing = 7;
   // 3D (frame packed) sessions: how far menus and subtitles are drawn in front of the screen, px per eye
   int32 mvc_ui_depth = 8;
+  // Unset until first changed: its defaults are not proto3's zeros (see OmniphonySettings)
+  OmniphonyPreferences omniphony = 9;
+}
+
+enum OmniphonyResponse {
+  OMNIPHONY_RESPONSE_BUILT_IN = 0;
+  OMNIPHONY_RESPONSE_MODELLED_EARS = 1;
+  OMNIPHONY_RESPONSE_MODELLED_PINNA = 2;
+  OMNIPHONY_RESPONSE_SIMPLE_HEAD = 3;
+}
+
+enum OmniphonyRoom {
+  OMNIPHONY_ROOM_OFF = 0;
+  OMNIPHONY_ROOM_SMALL = 1;
+  OMNIPHONY_ROOM_MEDIUM = 2;
+  OMNIPHONY_ROOM_LARGE = 3;
+}
+
+// Omniphony spatial audio on headphones. Levels are in tenths of a dB and the distance in tenths of a metre, so the
+// settings' half steps are whole numbers.
+message OmniphonyPreferences {
+  bool binaural_on_headphones = 1;
+  bool objects = 2;
+  OmniphonyResponse response = 3;
+  int32 pinna_strength_percent = 4;
+  int32 pinna_shape_percent = 5;
+  OmniphonyRoom room = 6;
+  int32 reverb_percent = 7;
+  int32 speaker_distance_dm = 8;
+  int32 level_tenth_db = 9;
+  int32 lfe_boost_tenth_db = 10;
+  bool cascade = 11;
 }
 
 message AppPreferences {

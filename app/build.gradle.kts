@@ -190,6 +190,11 @@ configure<ApplicationExtension> {
         jniLibs {
             // Work around because libass-android & wholphin-mpv both (incorrectly) package libc++_shared.so
             pickFirsts += "lib/*/libc++_shared.so"
+            // Omniphony's engine opens its decoder bridges as files in the native library folder, so a build with
+            // them (scripts/build-firetv-omniphony.sh) installs its libraries extracted. Others are unchanged.
+            if (file("src/main/jniLibs/armeabi-v7a/liborender.so").exists()) {
+                useLegacyPackaging = true
+            }
         }
     }
 

@@ -73,9 +73,19 @@ gitignored output but does not build them:
 ```
 
 Add `scripts/build-firetv-audio.sh` (below) for the FFmpeg audio extension.
+Add `scripts/build-firetv-omniphony.sh` for spatial audio on headphones
+(`native/omniphony/README.md`); without it the app has no Omniphony.
 `assembleFiretvRelease` fails if an ARMv7 APK (the `armeabi-v7a` split or the
 universal APK) lacks `lib/armeabi-v7a/libwholphinmvc3d.so`, the Blu-ray 3D
 library (`native/mvc3d/README.md`).
+
+## Spatial audio on headphones
+
+`scripts/build-firetv-omniphony.sh` builds Omniphony's binaural engine and its
+decoder bridges at the commits CoreELEC p3i T5 ships. With them, an experimental
+setting renders surround, Atmos and DTS:X for wired, USB or Bluetooth headphones;
+HDMI output is unchanged. The libraries are GPL-3.0-or-later. See
+`native/omniphony/README.md`.
 
 ## Local audio decoding and library labels
 

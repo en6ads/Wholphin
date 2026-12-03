@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.ui.preferences.PreferenceGroup
 import com.github.damontecres.wholphin.ui.preferences.PreferenceScreenOption
 import com.github.damontecres.wholphin.ui.preferences.PreferenceValidation
 import com.github.damontecres.wholphin.util.Mvc3d
+import com.github.damontecres.wholphin.util.omniphony.OmniphonyNative
 
 object ExperimentalPreference {
     val Enable =
@@ -150,6 +151,9 @@ val experimentalPreferences =
                         }
                         add(ExperimentalPreference.PreferAc3ForSurround)
                         add(ExperimentalPreference.DisableAudioOffload)
+                        if (OmniphonyNative.isAvailable(WholphinApplication.instance)) {
+                            add(OmniphonyPreference.SpatialAudioSettings)
+                        }
                     },
             ),
         )

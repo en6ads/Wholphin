@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -59,6 +60,10 @@ import com.github.damontecres.wholphin.util.Mvc3dExtractorsFactory
 import com.github.damontecres.wholphin.util.Mvc3dVideoRenderer
 import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.WholphinDispatchers
+import com.github.damontecres.wholphin.util.omniphony.OmniphonyAudioRenderer
+import com.github.damontecres.wholphin.util.omniphony.OmniphonyNative
+import com.github.damontecres.wholphin.util.omniphony.OmniphonyPcmSink
+import com.github.damontecres.wholphin.util.omniphony.OmniphonySettings
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -130,12 +135,18 @@ class PlayerFactory
                             )
                         val mvc3d = Mvc3d.enabled(appPreferences.experimentalPreferences)
                         if (mvc3d) Mvc3d.uiDepthPx = appPreferences.experimentalPreferences.mvcUiDepth
+                        // Spatial audio on headphones: read once per player, as Kodi reads it at playback start
+                        val omniphony =
+                            appPreferences.experimentalPreferences
+                                .get { OmniphonySettings.from(this) }
+                                ?.takeIf { it.binauralOnHeadphones && OmniphonyNative.isAvailable(context) }
                         Timber.v(
-                            "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s, mvc3d=%s",
+                            "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s, mvc3d=%s, omniphony=%s",
                             extensions,
                             prefs.overrides.assPlaybackMode,
                             convertDolbyVisionProfile7,
                             mvc3d,
+                            omniphony,
                         )
                         val rendererMode =
                             when (extensions) {
@@ -161,6 +172,7 @@ class PlayerFactory
                                 convertDolbyVisionProfile7,
                                 nativeP7Track,
                                 mvc3d,
+                                omniphony,
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -348,7 +360,12 @@ class WholphinRenderersFactory(
     private val convertDolbyVisionProfile7: Boolean = false,
     private val nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
     private val mvc3d: Boolean = false,
+    /** Omniphony spatial audio on headphones, when the setting is on and the libraries are in the build. */
+    private val omniphony: OmniphonySettings? = null,
 ) : DefaultRenderersFactory(context) {
+    /** The sink's PCM path for [omniphony], made with the sink (before the renderers that use it). */
+    private var omniphonyPcmSink: OmniphonyPcmSink? = null
+
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
         val delegate = super.getCodecAdapterFactory()
         if (Build.MODEL != "AFTGAZL") return delegate
@@ -391,7 +408,35 @@ class WholphinRenderersFactory(
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                 .setAudioOutputProvider(cubeOutputProvider)
                 .build()
-        return HdmiReconnectAudioSink(sink, context, cubeOutputProvider)
+        val hdmiSink = HdmiReconnectAudioSink(sink, context, cubeOutputProvider)
+        return omniphony?.let { OmniphonyPcmSink(hdmiSink, context, it).also { pcm -> omniphonyPcmSink = pcm } } ?: hdmiSink
+    }
+
+    @Suppress("LongParameterList") // Defined by DefaultRenderersFactory
+    override fun buildAudioRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        audioSink: AudioSink,
+        eventHandler: Handler,
+        eventListener: AudioRendererEventListener,
+        out: ArrayList<Renderer>,
+    ) {
+        // First of all: with headphones connected it plays the formats with objects, ahead of passthrough and FFmpeg
+        omniphony?.let {
+            out.add(OmniphonyAudioRenderer(context, it, eventHandler, eventListener, audioSink, omniphonyPcmSink))
+        }
+        super.buildAudioRenderers(
+            context,
+            extensionRendererMode,
+            mediaCodecSelector,
+            enableDecoderFallback,
+            audioSink,
+            eventHandler,
+            eventListener,
+            out,
+        )
     }
 
     @OptIn(ExperimentalApi::class)
