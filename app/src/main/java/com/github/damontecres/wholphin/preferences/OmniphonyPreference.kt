@@ -3,18 +3,17 @@ package com.github.damontecres.wholphin.preferences
 
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
-import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.preferences.ConditionalPreferences
 import com.github.damontecres.wholphin.ui.preferences.PreferenceGroup
-import com.github.damontecres.wholphin.ui.preferences.PreferenceScreenOption
 import com.github.damontecres.wholphin.util.omniphony.OmniphonySettings
 import com.github.damontecres.wholphin.util.omniphony.OmniphonySettings.Response
 import com.github.damontecres.wholphin.util.omniphony.OmniphonySettings.Room
 import kotlin.math.roundToLong
 
 /**
- * The spatial audio screen: Omniphony on headphones, with CoreELEC p3i T5's settings (same ranges, steps and
- * defaults) and Omniphony's modelled heads. Listed under the experimental settings in builds with Omniphony.
+ * Spatial audio settings: Omniphony on headphones, with CoreELEC p3i T5's settings (same ranges, steps and defaults)
+ * and Omniphony's modelled heads. In the experimental settings right under Omniphony's switch while it is on
+ * ([omniphonyExperimentalPreferences]), and in the player's menu.
  */
 object OmniphonyPreference {
     // The sliders step in whole numbers: distances in tenths of a metre, levels in tenths of a dB.
@@ -40,12 +39,25 @@ object OmniphonyPreference {
 
     private val DEFAULT = OmniphonySettings.DEFAULT
 
-    val SpatialAudioSettings =
-        AppDestinationPreference<AppPreferences>(
-            title = R.string.spatial_audio,
-            summary = R.string.spatial_audio_summary,
-            destination = Destination.Settings(PreferenceScreenOption.SPATIAL_AUDIO),
+    /**
+     * The switch for all of it, in the experimental settings: Omniphony, its settings and the player menu's, and direct
+     * USB output to a USB DAC plugged in (UsbDirect). Off, the app is as without them; turned on, spatial audio is on.
+     */
+    val Enabled =
+        AppSwitchPreference<AppPreferences>(
+            title = R.string.omniphony_switch,
+            defaultValue = false,
+            getter = { it.experimentalPreferences.omniphonyEnabled },
+            setter = ::enable,
+            summary = R.string.omniphony_switch_summary,
         )
+
+    internal fun enable(
+        prefs: AppPreferences,
+        on: Boolean,
+    ): AppPreferences =
+        (if (on) prefs.updateOmniphony { copy(binauralOnHeadphones = true) } else prefs)
+            .updateExperimentalPreferences { omniphonyEnabled = on }
 
     val BinauralOnHeadphones =
         AppSwitchPreference<AppPreferences>(
@@ -63,15 +75,6 @@ object OmniphonyPreference {
             getter = { it.omniphony().objects },
             setter = { prefs, value -> prefs.updateOmniphony { copy(objects = value) } },
             summary = R.string.omniphony_objects_summary,
-        )
-
-    val Cascade =
-        AppSwitchPreference<AppPreferences>(
-            title = R.string.omniphony_cascade,
-            defaultValue = DEFAULT.cascade,
-            getter = { it.omniphony().cascade },
-            setter = { prefs, value -> prefs.updateOmniphony { copy(cascade = value) } },
-            summary = R.string.omniphony_cascade_summary,
         )
 
     val HeadResponse =
@@ -171,13 +174,21 @@ object OmniphonyPreference {
             setter = { prefs, value -> prefs.updateOmniphony { copy(lfeBoostDb = value / TENTHS) } },
             summarizer = { decibels(it) },
         )
+
+    val Reset =
+        AppClickablePreference<AppPreferences>(
+            title = R.string.reset,
+            summary = R.string.omniphony_reset_summary,
+        )
+
+    /** [Reset]: every setting here back to its default, with spatial audio left on. */
+    fun reset(prefs: AppPreferences): AppPreferences = prefs.updateOmniphony { DEFAULT.copy(binauralOnHeadphones = binauralOnHeadphones) }
 }
 
 private fun AppPreferences.omniphonyOn(condition: OmniphonySettings.() -> Boolean = { true }) =
     OmniphonySettings.from(experimentalPreferences).let { it.binauralOnHeadphones && it.condition() }
 
-// T5's order, each setting shown only where it applies; the pinna sliders follow the head model they shape, and
-// cascade follows the objects it renders.
+// T5's order, each setting shown only where it applies; the pinna sliders follow the head model they shape.
 val omniphonyPreferences =
     listOf(
         PreferenceGroup(
@@ -188,10 +199,6 @@ val omniphonyPreferences =
                     ConditionalPreferences(
                         { it.omniphonyOn() },
                         listOf(OmniphonyPreference.Objects),
-                    ),
-                    ConditionalPreferences(
-                        { it.omniphonyOn { objects } },
-                        listOf(OmniphonyPreference.Cascade),
                     ),
                     ConditionalPreferences(
                         { it.omniphonyOn() },
@@ -215,8 +222,24 @@ val omniphonyPreferences =
                             OmniphonyPreference.SpeakerDistance,
                             OmniphonyPreference.Level,
                             OmniphonyPreference.LfeBoost,
+                            OmniphonyPreference.Reset,
                         ),
                     ),
                 ),
         ),
     )
+
+/** The experimental settings' [omniphonyPreferences]: right under Omniphony's switch, while it is on. */
+val omniphonyExperimentalPreferences: List<ConditionalPreferences<AppPreferences>> =
+    omniphonyPreferences.flatMap { group ->
+        listOf(ConditionalPreferences(::omniphonySwitchedOn, group.preferences)) +
+            group.conditionalPreferences.map { shown ->
+                ConditionalPreferences({ omniphonySwitchedOn(it) && shown.condition(it) }, shown.preferences)
+            }
+    }
+
+/** The settings of [omniphonyExperimentalPreferences], set in under Omniphony's switch as its own. */
+val omniphonySubSettings: Set<AppPreference<AppPreferences, out Any?>> =
+    omniphonyExperimentalPreferences.flatMap { it.preferences }.toSet()
+
+private fun omniphonySwitchedOn(prefs: AppPreferences) = prefs.experimentalPreferences.omniphonyEnabled

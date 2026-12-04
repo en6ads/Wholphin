@@ -61,9 +61,14 @@ import com.github.damontecres.wholphin.util.Mvc3dVideoRenderer
 import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.omniphony.OmniphonyAudioRenderer
+import com.github.damontecres.wholphin.util.omniphony.OmniphonyLive
 import com.github.damontecres.wholphin.util.omniphony.OmniphonyNative
 import com.github.damontecres.wholphin.util.omniphony.OmniphonyPcmSink
 import com.github.damontecres.wholphin.util.omniphony.OmniphonySettings
+import com.github.damontecres.wholphin.util.omniphony.OmniphonyTrackSelector
+import com.github.damontecres.wholphin.util.usb.UsbAudioNative
+import com.github.damontecres.wholphin.util.usb.UsbDirect
+import com.github.damontecres.wholphin.util.usb.UsbDirectOutputProvider
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -90,10 +95,29 @@ class PlayerFactory
         @param:ApplicationContext private val context: Context,
         @param:AuthOkHttpClient private val authOkHttpClient: OkHttpClient,
         private val deviceProfileService: DeviceProfileService,
+        private val usbDirect: UsbDirect,
     ) {
         @Volatile
         var currentPlayer: Player? = null
             private set
+
+        /** Whether the player played when a USB DAC was plugged in, to play on once it is taken. */
+        private var playingWhenDacPluggedIn = false
+
+        init {
+            // The USB DAC unplugged while it played: pause, rather than go on from the TV
+            usbDirect.onLost = { currentPlayer?.pause() }
+            // A DAC plugged in while the video plays: paused while it is taken (Android asks for permission). Android's
+            // audio output then fails at its next write and the next one plays to the DAC (UsbDirectOutputProvider).
+            usbDirect.onPluggedIn = {
+                playingWhenDacPluggedIn = currentPlayer?.playWhenReady == true
+                currentPlayer?.pause()
+            }
+            usbDirect.onTaken = { if (playingWhenDacPluggedIn) currentPlayer?.play() }
+        }
+
+        /** Playback ended: a USB DAC held for direct output goes back to Android. */
+        fun releaseUsbDac() = usbDirect.close()
 
         suspend fun createVideoPlayer(
             backend: PlayerBackend,
@@ -113,6 +137,7 @@ class PlayerFactory
                     PlayerBackend.PREFER_MPV,
                     PlayerBackend.MPV,
                     -> {
+                        usbDirect.take(enabled = false) // mpv plays through Android's audio
                         val enableHardwareDecoding = prefs.mpvOptions.enableHardwareDecoding
                         val useGpuNext = prefs.mpvOptions.useGpuNext
                         MpvPlayer(context, enableHardwareDecoding, useGpuNext)
@@ -135,11 +160,20 @@ class PlayerFactory
                             )
                         val mvc3d = Mvc3d.enabled(appPreferences.experimentalPreferences)
                         if (mvc3d) Mvc3d.uiDepthPx = appPreferences.experimentalPreferences.mvcUiDepth
-                        // Spatial audio on headphones: read once per player, as Kodi reads it at playback start
+                        // Spatial audio on headphones: in the player whenever Omniphony's switch is on and its
+                        // libraries are in the build, so the player's menu turns it on and off as the video plays.
+                        // While it is off its renderer takes nothing and its PCM path passes everything on.
                         val omniphony =
                             appPreferences.experimentalPreferences
-                                .get { OmniphonySettings.from(this) }
-                                ?.takeIf { it.binauralOnHeadphones && OmniphonyNative.isAvailable(context) }
+                                .get { OmniphonySettings.from(this).takeIf { omniphonyEnabled } }
+                                ?.takeIf { OmniphonyNative.isAvailable(context) }
+                        OmniphonyLive.playerBuilt(omniphony)
+                        // Direct USB output, with Omniphony's switch: a USB DAC plugged in, now or while the video
+                        // plays, is taken from Android for this player (UsbDirect)
+                        val usbDirectOn =
+                            appPreferences.experimentalPreferences.get { omniphonyEnabled } == true &&
+                                UsbAudioNative.isAvailable
+                        usbDirect.take(usbDirectOn)
                         Timber.v(
                             "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s, mvc3d=%s, omniphony=%s",
                             extensions,
@@ -172,7 +206,8 @@ class PlayerFactory
                                 convertDolbyVisionProfile7,
                                 nativeP7Track,
                                 mvc3d,
-                                omniphony,
+                                omniphony != null,
+                                usbDirect.takeIf { usbDirectOn },
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -210,6 +245,7 @@ class PlayerFactory
                                 // Native FEL requires app-controlled video scheduling.
                                 tunneling = if (FireTvFel.available()) false else tunneling,
                                 disableAudioOffload = disableAudioOffload,
+                                omniphony = omniphony != null,
                             )
 
                         ExoPlayer
@@ -292,7 +328,8 @@ class PlayerFactory
         private fun createTrackSelector(
             tunneling: Boolean? = null,
             disableAudioOffload: Boolean = false,
-        ) = DefaultTrackSelector(context).apply {
+            omniphony: Boolean = false,
+        ) = (if (omniphony) OmniphonyTrackSelector(context) else DefaultTrackSelector(context)).apply {
             val offloadMode =
                 if (disableAudioOffload) {
                     AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
@@ -360,8 +397,16 @@ class WholphinRenderersFactory(
     private val convertDolbyVisionProfile7: Boolean = false,
     private val nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
     private val mvc3d: Boolean = false,
-    /** Omniphony spatial audio on headphones, when the setting is on and the libraries are in the build. */
-    private val omniphony: OmniphonySettings? = null,
+    /**
+     * Omniphony spatial audio on headphones, when its libraries are in the build; it renders with [OmniphonyLive]'s
+     * settings, while they turn it on.
+     */
+    private val omniphony: Boolean = false,
+    /**
+     * Direct USB output: plays to the USB DAC it holds or takes while the video plays, past Android's audio (null:
+     * Android's audio, as before).
+     */
+    private val usbDirect: UsbDirect? = null,
 ) : DefaultRenderersFactory(context) {
     /** The sink's PCM path for [omniphony], made with the sink (before the renderers that use it). */
     private var omniphonyPcmSink: OmniphonyPcmSink? = null
@@ -394,7 +439,18 @@ class WholphinRenderersFactory(
         enableAudioOutputPlaybackParams: Boolean,
     ): AudioSink? {
         val isCube3 = Build.MODEL == "AFTGAZL"
-        if (!isCube3) return super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+        if (!isCube3 && usbDirect == null) {
+            return super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+        }
+        if (!isCube3) {
+            return DefaultAudioSink
+                .Builder(context)
+                .setEnableFloatOutput(enableFloatOutput || usbDirect?.dac != null)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioOutputProvider(
+                    UsbDirectOutputProvider(checkNotNull(usbDirect), AudioTrackAudioOutputProvider.Builder(context).build()),
+                ).build()
+        }
         val outputProvider =
             AudioTrackAudioOutputProvider
                 .Builder(context)
@@ -406,10 +462,11 @@ class WholphinRenderersFactory(
                 .Builder(context)
                 .setEnableFloatOutput(true)
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                .setAudioOutputProvider(cubeOutputProvider)
+                .setAudioOutputProvider(usbDirect?.let { UsbDirectOutputProvider(it, cubeOutputProvider) } ?: cubeOutputProvider)
                 .build()
         val hdmiSink = HdmiReconnectAudioSink(sink, context, cubeOutputProvider)
-        return omniphony?.let { OmniphonyPcmSink(hdmiSink, context, it).also { pcm -> omniphonyPcmSink = pcm } } ?: hdmiSink
+        if (!omniphony) return hdmiSink
+        return OmniphonyPcmSink(hdmiSink, context, usbDirect).also { omniphonyPcmSink = it }
     }
 
     @Suppress("LongParameterList") // Defined by DefaultRenderersFactory
@@ -424,8 +481,8 @@ class WholphinRenderersFactory(
         out: ArrayList<Renderer>,
     ) {
         // First of all: with headphones connected it plays the formats with objects, ahead of passthrough and FFmpeg
-        omniphony?.let {
-            out.add(OmniphonyAudioRenderer(context, it, eventHandler, eventListener, audioSink, omniphonyPcmSink))
+        if (omniphony) {
+            out.add(OmniphonyAudioRenderer(context, eventHandler, eventListener, audioSink, omniphonyPcmSink, usbDirect))
         }
         super.buildAudioRenderers(
             context,

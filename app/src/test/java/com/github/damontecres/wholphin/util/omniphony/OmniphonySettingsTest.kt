@@ -23,7 +23,6 @@ class OmniphonySettingsTest {
             assertEquals(2f, speakerDistanceM)
             assertEquals(-3f, levelDb)
             assertEquals(0f, lfeBoostDb)
-            assertFalse(cascade)
         }
     }
 
@@ -41,7 +40,6 @@ class OmniphonySettingsTest {
                 speakerDistanceM = 3.5f,
                 levelDb = -7.5f,
                 lfeBoostDb = 4.5f,
-                cascade = true,
             )
 
         val stored = ExperimentalPreferences.newBuilder().setOmniphony(settings.toPreferences()).build()
@@ -114,14 +112,6 @@ class OmniphonySettingsTest {
 
         assertTrue(yaml.contains("{ name: LFE, coord_mode: cartesian, x: 0, y: 1, z: 0, spatialize: false, gain_db: 4.5 }"))
         assertTrue(yaml.contains("{ name: LFE2, coord_mode: cartesian, x: 0, y: 1, z: 0, spatialize: false, gain_db: 4.5 }"))
-    }
-
-    @Test
-    fun cascadesObjectStreamsOnly() {
-        val settings = OmniphonySettings(cascade = true)
-
-        assertTrue(settings.yaml(null).contains("    mode: cascaded\n"))
-        assertFalse(settings.yaml(8).contains("cascaded"))
     }
 
     @Test

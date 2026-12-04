@@ -8,6 +8,7 @@ import com.github.damontecres.wholphin.ui.preferences.PreferenceScreenOption
 import com.github.damontecres.wholphin.ui.preferences.PreferenceValidation
 import com.github.damontecres.wholphin.util.Mvc3d
 import com.github.damontecres.wholphin.util.omniphony.OmniphonyNative
+import com.github.damontecres.wholphin.util.usb.UsbAudioNative
 
 object ExperimentalPreference {
     val Enable =
@@ -151,13 +152,15 @@ val experimentalPreferences =
                         }
                         add(ExperimentalPreference.PreferAc3ForSurround)
                         add(ExperimentalPreference.DisableAudioOffload)
-                        if (OmniphonyNative.isAvailable(WholphinApplication.instance)) {
-                            add(OmniphonyPreference.SpatialAudioSettings)
-                        }
+                        if (omniphonyInBuild() || UsbAudioNative.isAvailable) add(OmniphonyPreference.Enabled)
                     },
+                // Omniphony's switch on: its settings right under it (off: as without it)
+                conditionalPreferences = if (omniphonyInBuild()) omniphonyExperimentalPreferences else listOf(),
             ),
         )
     }
+
+private fun omniphonyInBuild() = OmniphonyNative.isAvailable(WholphinApplication.instance)
 
 /**
  * Get a value from [ExperimentalPreference] or null if not enabled

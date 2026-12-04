@@ -74,7 +74,9 @@ gitignored output but does not build them:
 
 Add `scripts/build-firetv-audio.sh` (below) for the FFmpeg audio extension.
 Add `scripts/build-firetv-omniphony.sh` for spatial audio on headphones
-(`native/omniphony/README.md`); without it the app has no Omniphony.
+(`native/omniphony/README.md`); without it the app has no Omniphony. Add
+`scripts/build-firetv-usb-audio.sh` for direct USB output; without it USB DACs
+play through Android's audio.
 `assembleFiretvRelease` fails if an ARMv7 APK (the `armeabi-v7a` split or the
 universal APK) lacks `lib/armeabi-v7a/libwholphinmvc3d.so`, the Blu-ray 3D
 library (`native/mvc3d/README.md`).
@@ -86,6 +88,14 @@ decoder bridges at the commits CoreELEC p3i T5 ships. With them, an experimental
 setting renders surround, Atmos and DTS:X for wired, USB or Bluetooth headphones;
 HDMI output is unchanged. The libraries are GPL-3.0-or-later. See
 `native/omniphony/README.md`.
+
+## Direct USB output
+
+`scripts/build-firetv-usb-audio.sh` builds `native/usb-audio/usb_audio_jni.c`,
+which streams PCM to a USB Audio Class 1.0 or 2.0 DAC through usbfs, past
+Android's mixer, volume and resampler. With the same experimental switch on,
+the player takes a USB DAC from Android while a video plays and gives it back
+when playback ends. The DAC plays at full level, as a line out.
 
 ## Local audio decoding and library labels
 

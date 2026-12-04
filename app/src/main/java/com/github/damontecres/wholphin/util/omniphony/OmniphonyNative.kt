@@ -65,8 +65,8 @@ object OmniphonyNative {
     external fun nativeVersion(): String
 
     /**
-     * Opens a session: [codec] through [bridge] at [sampleRate], with the config at [config] and the speaker layout
-     * at [layout] (cascade only). 0 when it does not start (a bridge that does not load, a bad config).
+     * Opens a session: [codec] through [bridge] at [sampleRate], with the config at [config]. 0 when it does not start
+     * (a bridge that does not load, a bad config).
      */
     @JvmStatic
     external fun nativeCreate(
@@ -74,7 +74,6 @@ object OmniphonyNative {
         codec: String,
         sampleRate: Int,
         config: String,
-        layout: String?,
     ): Long
 
     /** 0 when applied, <0 when the engine refuses the key or value. */

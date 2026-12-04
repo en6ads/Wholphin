@@ -16,6 +16,7 @@ import com.github.damontecres.wholphin.WholphinApplication
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.preferences.AppPreferences
+import com.github.damontecres.wholphin.preferences.OmniphonyPreference
 import com.github.damontecres.wholphin.preferences.resetSubtitles
 import com.github.damontecres.wholphin.preferences.updateSubtitlePreferences
 import com.github.damontecres.wholphin.services.BackdropService
@@ -120,6 +121,12 @@ class PreferencesViewModel
         fun resetSubtitleSettings() {
             viewModelScope.launchIO {
                 resetSubtitleSettings(preferenceDataStore)
+            }
+        }
+
+        fun resetSpatialAudio() {
+            viewModelScope.launchIO {
+                preferenceDataStore.updateData(OmniphonyPreference::reset)
             }
         }
 

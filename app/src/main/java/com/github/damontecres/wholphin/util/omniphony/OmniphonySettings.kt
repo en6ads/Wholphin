@@ -34,8 +34,6 @@ data class OmniphonySettings(
     val levelDb: Float = -3f,
     /** Added to the LFE, which goes to both ears unspatialized. */
     val lfeBoostDb: Float = 0f,
-    /** Objects panned onto 12 virtual speakers, then convolved: lighter on the CPU, the heights kept. */
-    val cascade: Boolean = false,
 ) {
     /** The binaural response: Omniphony's built-in HRIR sets. */
     enum class Response(
@@ -94,7 +92,6 @@ data class OmniphonySettings(
             appendLine("  render_backend: volumetric")
             appendLine("  binaural:")
             appendLine("    output_mode: binaural")
-            if (cascade && channels == null) appendLine("    mode: cascaded")
             appendLine("    sphere_coordinates: true")
             appendLine("    hrir_source: ${hrirSource()}")
             appendLine("    unit_scale_m: ${number(speakerDistanceM)}")
@@ -144,7 +141,6 @@ data class OmniphonySettings(
             .setSpeakerDistanceDm(Math.round(speakerDistanceM * TENTHS))
             .setLevelTenthDb(Math.round(levelDb * TENTHS))
             .setLfeBoostTenthDb(Math.round(lfeBoostDb * TENTHS))
-            .setCascade(cascade)
             .build()
 
     companion object {
@@ -183,7 +179,6 @@ data class OmniphonySettings(
                 speakerDistanceM = (p.speakerDistanceDm / TENTHS).coerceIn(DISTANCE_MIN_M, DISTANCE_MAX_M),
                 levelDb = (p.levelTenthDb / TENTHS).coerceIn(LEVEL_MIN_DB, LEVEL_MAX_DB),
                 lfeBoostDb = (p.lfeBoostTenthDb / TENTHS).coerceIn(0f, LFE_MAX_DB),
-                cascade = p.cascade,
             )
 
         // YAML numbers: a dot whatever the device's language, and no trailing zeros.

@@ -57,24 +57,23 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeVersion)(JNIEnv *env, jclass cls) {
 }
 
 // A session renders `codec` (truehd, eac3, ac3, dts; for the PCM bridge the source's family, or pcm) through the
-// decoder bridge at `bridge`, with the config and optional speaker layout at those paths. 0 when it does not start.
+// decoder bridge at `bridge`, with the config at `config` (no speaker layout: the render is binaural). 0 when it
+// does not start.
 JNIEXPORT jlong JNICALL JNI_FN(nativeCreate)(JNIEnv *env, jclass cls, jstring bridge, jstring codec, jint sampleRate,
-                                             jstring config, jstring layout) {
+                                             jstring config) {
     (void)cls;
     const char *bridgeText = chars(env, bridge), *codecText = chars(env, codec);
-    const char *configText = chars(env, config), *layoutText = chars(env, layout);
+    const char *configText = chars(env, config);
     OrenderConfig cfg;
     memset(&cfg, 0, sizeof cfg);
     cfg.sample_rate = (uint32_t)sampleRate;
     cfg.bridge_path = bridgeText;
     cfg.codec = codecText;
     cfg.config_yaml_path = configText;
-    cfg.speaker_layout_path = layoutText;
     OrenderRenderer *r = orender_create(&cfg);
     release(env, bridge, bridgeText);
     release(env, codec, codecText);
     release(env, config, configText);
-    release(env, layout, layoutText);
     return (jlong)(intptr_t)r;
 }
 

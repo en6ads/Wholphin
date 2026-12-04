@@ -43,6 +43,7 @@ import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.mpv.MpvPlayer
 import com.github.damontecres.wholphin.preferences.AppPreference
+import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
@@ -84,6 +85,8 @@ import com.github.damontecres.wholphin.util.TrackActivityPlaybackListener
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.checkForSupport
 import com.github.damontecres.wholphin.util.mpv.mpvDeviceProfile
+import com.github.damontecres.wholphin.util.omniphony.OmniphonyLive
+import com.github.damontecres.wholphin.util.omniphony.OmniphonySettings
 import com.github.damontecres.wholphin.util.profile.Codec
 import com.github.damontecres.wholphin.util.subtitleMimeTypes
 import com.github.damontecres.wholphin.util.supportItemKinds
@@ -97,6 +100,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -1511,6 +1515,28 @@ class PlaybackViewModel
         private var mvcRetries = 0
         private var mvcLastRetryMs = 0L
 
+        /** The app preferences as they change, for the spatial audio settings in the player's menu */
+        val appPreferences: Flow<AppPreferences> = userPreferencesService.flow.map { it.appPreferences }
+
+        private var spatialAudioChange: Job? = null
+
+        /**
+         * A spatial audio setting changed in the player's menu: kept at once, and what plays is rendered with it once
+         * the settings stop changing for a moment (each change starts Omniphony's session again).
+         */
+        fun changeSpatialAudio(transform: (AppPreferences) -> AppPreferences) {
+            viewModelScope.launch(ExceptionHandler()) {
+                userPreferencesService.update(transform)
+                spatialAudioChange?.cancel()
+                spatialAudioChange =
+                    viewModelScope.launch(ExceptionHandler()) {
+                        delay(SPATIAL_AUDIO_SETTLE_MS)
+                        val preferences = userPreferencesService.getCurrent().appPreferences
+                        OmniphonyLive.change(OmniphonySettings.from(preferences.experimentalPreferences))
+                    }
+            }
+        }
+
         /** The 3D UI depth chosen in the playback menu: applied to the running session and kept as the setting. */
         fun setMvcUiDepth(px: Int) {
             Mvc3d.setUiDepth(px)
@@ -1600,6 +1626,7 @@ class PlaybackViewModel
             Mvc3d.before2d(null)
             Mvc3dDiagnostics.detach(context, null)
             disconnectPlayer()
+            playerFactory.releaseUsbDac() // after the player, whose audio output plays to it
             activityListener = null
         }
 
@@ -1970,6 +1997,9 @@ private val MVC_RETRY_HERE_ERRORS =
  */
 private val MVC_RETRY_SKIP_MS = longArrayOf(1_000L, 3_000L, 8_000L, 20_000L)
 private const val MVC_RETRY_RESET_MS = 120_000L
+
+/** How long the spatial audio settings stay unchanged before what plays is rendered with them */
+private const val SPATIAL_AUDIO_SETTLE_MS = 400L
 
 /** At most how long a Blu-ray 3D film that plays 2D waits for its refresh rate switch (display, HDMI audio). */
 private const val MVC_2D_SWITCH_TIMEOUT_MS = 15_000L

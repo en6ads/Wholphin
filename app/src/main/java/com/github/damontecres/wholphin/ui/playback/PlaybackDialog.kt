@@ -42,6 +42,7 @@ import androidx.tv.material3.surfaceColorAtElevation
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.preferences.AppPreference
+import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.ExperimentalPreference
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.SilentDialog
@@ -69,6 +70,9 @@ enum class PlaybackDialogType {
     /** Flips the eyes of a 3D session at once (no dialog of its own). */
     STEREO_EYES,
     STEREO_DEPTH,
+
+    /** Omniphony's spatial audio settings, while the player has Omniphony. */
+    SPATIAL_AUDIO,
 }
 
 data class PlaybackSettings(
@@ -87,6 +91,10 @@ data class PlaybackSettings(
     val stereoEyes: Mvc3d.Eyes? = null,
     /** The UI depth of a 3D session that shows the UI over both eyes, else null */
     val stereoDepthPx: Int? = null,
+    /** The preferences, for the spatial audio settings, while the player has Omniphony; else null */
+    val spatialAudio: AppPreferences? = null,
+    /** What Omniphony renders now, if anything */
+    val spatialAudioRendering: String? = null,
 )
 
 /**
@@ -108,6 +116,7 @@ fun PlaybackDialog(
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
     onPlaybackActionClick: (PlaybackAction) -> Unit,
     onChangeSubtitleDelay: (Duration) -> Unit,
+    onChangeSpatialAudio: (transform: (AppPreferences) -> AppPreferences) -> Unit = {},
 ) {
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     // TODO, shouldn't this work out of the box?
@@ -197,6 +206,15 @@ fun PlaybackDialog(
                                 data = PlaybackDialogType.STEREO_DEPTH,
                                 headline = stringResource(R.string.mvc_ui_depth),
                                 supporting = stereoDepthLabel(px),
+                            ),
+                        )
+                    }
+                    if (settings.spatialAudio != null) {
+                        add(
+                            BottomDialogItem(
+                                data = PlaybackDialogType.SPATIAL_AUDIO,
+                                headline = stringResource(R.string.spatial_audio),
+                                supporting = settings.spatialAudioRendering ?: stringResource(R.string.omniphony_not_rendering),
                             ),
                         )
                     }
@@ -328,6 +346,21 @@ fun PlaybackDialog(
         }
 
         PlaybackDialogType.STEREO_EYES -> {}
+
+        PlaybackDialogType.SPATIAL_AUDIO -> {
+            settings.spatialAudio?.let { preferences ->
+                SpatialAudioDialog(
+                    preferences = preferences,
+                    rendering = settings.spatialAudioRendering,
+                    onChange = onChangeSpatialAudio,
+                    onDismissRequest = {
+                        onControllerInteraction.invoke()
+                        onDismissRequest.invoke()
+                    },
+                    gravity = leftGravity,
+                )
+            }
+        }
 
         PlaybackDialogType.STEREO_DEPTH -> {
             val choices =

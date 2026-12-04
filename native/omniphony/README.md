@@ -14,10 +14,11 @@ matching, the same fixed parameters. The head models other than the built-in HRT
 There are two paths, as in T5:
 
 - **Objects** (`OmniphonyAudioRenderer`, a Media3 `DecoderAudioRenderer`): TrueHD, E-AC-3 and DTS go to the engine
-  undecoded. harletty's bridges decode them inside the engine, which renders objects by position (or, with cascade,
-  onto 12 virtual speakers first). The renderer outputs stereo float.
+  undecoded. harletty's bridges decode them inside the engine, which renders objects by position. The renderer
+  outputs stereo float. (T5's cascade mode, objects onto 12 virtual speakers first, is left out: the Cube renders
+  objects directly in real time with room to spare.)
 - **PCM** (`OmniphonyPcmSink`, a `ForwardingAudioSink`): audio the player decodes itself (AC-3, AAC, FLAC, the
-  object formats with Render objects off) goes to the engine as channels through Omniphony's PCM bridge. It wraps
+  object formats with object-based rendering off) goes to the engine as channels through Omniphony's PCM bridge. It wraps
   the sink because Media3 runs `AudioProcessor`s only on 16-bit PCM when float output is on, as it is on the Cube.
 
 The engine runs in real time on the Cube's ARMv7 userspace on one thread. On a TrueHD Atmos sample with 11 objects

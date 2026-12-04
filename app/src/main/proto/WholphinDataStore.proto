@@ -258,6 +258,8 @@ message ExperimentalPreferences {
   int32 mvc_ui_depth = 8;
   // Unset until first changed: its defaults are not proto3's zeros (see OmniphonySettings)
   OmniphonyPreferences omniphony = 9;
+  // Omniphony, its settings and the player menu's, and direct USB output to a USB DAC: off, the app is as without them
+  bool omniphony_enabled = 10;
 }
 
 enum OmniphonyResponse {
@@ -287,7 +289,6 @@ message OmniphonyPreferences {
   int32 speaker_distance_dm = 8;
   int32 level_tenth_db = 9;
   int32 lfe_boost_tenth_db = 10;
-  bool cascade = 11;
 }
 
 message AppPreferences {
