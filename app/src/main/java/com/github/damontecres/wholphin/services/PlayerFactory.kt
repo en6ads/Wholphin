@@ -58,6 +58,8 @@ import com.github.damontecres.wholphin.util.Mvc3dCodecAdapterFactory
 import com.github.damontecres.wholphin.util.Mvc3dExtractorsFactory
 import com.github.damontecres.wholphin.util.Mvc3dVideoRenderer
 import com.github.damontecres.wholphin.util.NativeP7Track
+import com.github.damontecres.wholphin.util.TrueHdIecOutputProvider
+import com.github.damontecres.wholphin.util.TrueHdIecTrackFormat
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -129,13 +131,16 @@ class PlayerFactory
                                 deviceProfileService.mediaCodecCapabilitiesTest,
                             )
                         val mvc3d = Mvc3d.enabled(appPreferences.experimentalPreferences)
+                        val trueHdMatPacking =
+                            appPreferences.experimentalPreferences.get { truehdMatPacking } ?: false
                         if (mvc3d) Mvc3d.uiDepthPx = appPreferences.experimentalPreferences.mvcUiDepth
                         Timber.v(
-                            "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s, mvc3d=%s",
+                            "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s, mvc3d=%s, trueHdMatPacking=%s",
                             extensions,
                             prefs.overrides.assPlaybackMode,
                             convertDolbyVisionProfile7,
                             mvc3d,
+                            trueHdMatPacking,
                         )
                         val rendererMode =
                             when (extensions) {
@@ -161,6 +166,7 @@ class PlayerFactory
                                 convertDolbyVisionProfile7,
                                 nativeP7Track,
                                 mvc3d,
+                                trueHdMatPacking,
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -348,6 +354,7 @@ class WholphinRenderersFactory(
     private val convertDolbyVisionProfile7: Boolean = false,
     private val nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
     private val mvc3d: Boolean = false,
+    private val trueHdMatPacking: Boolean = false,
 ) : DefaultRenderersFactory(context) {
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
         val delegate = super.getCodecAdapterFactory()
@@ -378,12 +385,18 @@ class WholphinRenderersFactory(
     ): AudioSink? {
         val isCube3 = Build.MODEL == "AFTGAZL"
         if (!isCube3) return super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+        val trueHdIecTrackFormat = TrueHdIecTrackFormat()
         val outputProvider =
             AudioTrackAudioOutputProvider
                 .Builder(context)
                 .setAudioTrackBufferSizeProvider(CubeAudioTrackBufferSizeProvider())
+                .setAudioTrackBuilderModifier(trueHdIecTrackFormat.builderModifier)
                 .build()
-        val cubeOutputProvider = CubeAudioOutputProvider(outputProvider)
+        // TrueHD packed into MAT by the app (Kodi's packer) instead of by Fire OS's Dolby encoder
+        val cubeOutputProvider =
+            CubeAudioOutputProvider(
+                if (trueHdMatPacking) TrueHdIecOutputProvider(outputProvider, trueHdIecTrackFormat) else outputProvider,
+            )
         val sink =
             DefaultAudioSink
                 .Builder(context)

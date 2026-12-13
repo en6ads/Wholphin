@@ -190,6 +190,7 @@ class AppPreferencesSerializer
                                     ExperimentalPreference.ConvertDolbyVisionProfile7.defaultValue
                                 mvcFramePacking = ExperimentalPreference.MvcFramePacking.defaultValue
                                 mvcUiDepth = ExperimentalPreference.MvcUiDepth.defaultValue.toInt()
+                                truehdMatPacking = ExperimentalPreference.TrueHdMatPacking.defaultValue
                             }.build()
                 }.build()
 

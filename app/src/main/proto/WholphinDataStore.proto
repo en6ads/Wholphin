@@ -256,6 +256,10 @@ message ExperimentalPreferences {
   bool mvc_frame_packing = 7;
   // 3D (frame packed) sessions: how far menus and subtitles are drawn in front of the screen, px per eye
   int32 mvc_ui_depth = 8;
+  // Fields 9 to 13 are used by Omniphony (signde/Wholphin#4)
+  // Cube 3 TrueHD passthrough: the app packs MAT (Kodi's packer) and sends IEC 61937, instead of raw TrueHD for
+  // Fire OS's Dolby encoder to pack. Off by default
+  bool truehd_mat_packing = 14;
 }
 
 message AppPreferences {

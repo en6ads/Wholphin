@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.preferences
 
+import android.os.Build
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -132,6 +133,17 @@ object ExperimentalPreference {
             },
             summary = R.string.disable_audio_offload_summary,
         )
+
+    val TrueHdMatPacking =
+        AppSwitchPreference<AppPreferences>(
+            title = R.string.truehd_mat_packing,
+            defaultValue = false,
+            getter = { it.experimentalPreferences.truehdMatPacking },
+            setter = { prefs, value ->
+                prefs.updateExperimentalPreferences { truehdMatPacking = value }
+            },
+            summary = R.string.truehd_mat_packing_summary,
+        )
 }
 
 val experimentalPreferences =
@@ -150,6 +162,8 @@ val experimentalPreferences =
                         }
                         add(ExperimentalPreference.PreferAc3ForSurround)
                         add(ExperimentalPreference.DisableAudioOffload)
+                        // Only the Cube 3's audio sink has the app's MAT packer
+                        if (Build.MODEL == "AFTGAZL") add(ExperimentalPreference.TrueHdMatPacking)
                     },
             ),
         )
