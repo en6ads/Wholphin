@@ -88,6 +88,60 @@ class TrueHdMatPackerTest {
         assertNull(packer.nextBurst())
     }
 
+    @Test
+    fun finishQueuesTheFrameBeingFilledWithItsMarkers() {
+        // 2000-byte access units leave padding in their slots, as real streams do: 24 fill a frame
+        val stream = steadyStream(accessUnits = 30, size = 2000)
+        val packer = TrueHdMatPacker()
+        val bursts = mutableListOf<ByteArray>()
+        for (au in stream) {
+            packer.pack(au, 0, au.size)
+            while (true) bursts += packer.nextBurst() ?: break
+        }
+        assertEquals(1, bursts.size)
+
+        assertTrue(packer.finish())
+        val tail = checkNotNull(packer.nextBurst())
+
+        assertNull(packer.nextBurst())
+        assertArrayEquals(bytes(0x72, 0xF8, 0x1F, 0x4E, 0x16, 0x00, 0xF0, 0xEF), tail.copyOfRange(0, 8))
+        assertArrayEquals(swapped(MAT_START_CODE), tail.copyOfRange(8, 28))
+        assertArrayEquals(swapped(MAT_MIDDLE_CODE), tail.copyOfRange(30716, 30728))
+        assertArrayEquals(swapped(MAT_END_CODE), tail.copyOfRange(61416, 61440))
+        assertAccessUnitsOnce(stream, bursts + tail)
+        // Nothing is left to finish
+        assertFalse(packer.finish())
+        assertNull(packer.nextBurst())
+    }
+
+    @Test
+    fun finishPlaysEveryAccessUnitOnceWithoutAnExtraBurst() {
+        assertFalse(TrueHdMatPacker().finish())
+        for (accessUnits in 1..60) {
+            // Padded: frames hold exactly 24 access units, so the stream ends on a frame boundary at 24 and 48
+            val padded = steadyStream(accessUnits, size = 2000)
+            val bursts = finishedBursts(padded)
+            assertEquals("$accessUnits padded access units", (accessUnits + 23) / 24, bursts.size)
+            assertAccessUnitsOnce(padded, bursts)
+            // Unpadded: access units straddle frames
+            val unpadded = steadyStream(accessUnits)
+            assertAccessUnitsOnce(unpadded, finishedBursts(unpadded))
+        }
+    }
+
+    @Test
+    fun afterFinishTheNextStreamStartsAtAMajorSync() {
+        val packer = TrueHdMatPacker()
+        for (au in steadyStream(accessUnits = 30, size = 2000)) packer.pack(au, 0, au.size)
+        packer.finish()
+        while (packer.nextBurst() != null) continue
+
+        val notMajor = accessUnit(frameTime = 1240, size = 2000)
+        assertFalse(packer.pack(notMajor, 0, notMajor.size))
+        assertFalse(packer.finish())
+        assertEquals(2, finishedBursts(steadyStream(accessUnits = 30, size = 2000), packer).size)
+    }
+
     /**
      * Byte-for-byte against Kodi's own CPackerMAT (Piers, with xbmc/xbmc#28541): TRUEHD_MAT_REFERENCE_DIR holds
      * raw TrueHD streams (name.thd) and the bursts Kodi's packer made from them (name.kodi.iec). Skipped without it.
@@ -138,6 +192,48 @@ class TrueHdMatPackerTest {
             while (packer.nextBurst() != null) bursts++
         }
         return bursts
+    }
+
+    /** All the bursts of [stream], the one [TrueHdMatPacker.finish] queues included. */
+    private fun finishedBursts(
+        stream: List<ByteArray>,
+        packer: TrueHdMatPacker = TrueHdMatPacker(),
+    ): List<ByteArray> {
+        val bursts = mutableListOf<ByteArray>()
+        for (au in stream) {
+            packer.pack(au, 0, au.size)
+            while (true) bursts += packer.nextBurst() ?: break
+        }
+        packer.finish()
+        while (true) bursts += packer.nextBurst() ?: break
+        return bursts
+    }
+
+    /**
+     * Every access unit of [stream] is in [bursts] exactly once, in order, with only padding between them: the
+     * bursts' payloads, without the IEC header and the MAT codes, are the access units and zeros.
+     */
+    private fun assertAccessUnitsOnce(
+        stream: List<ByteArray>,
+        bursts: List<ByteArray>,
+    ) {
+        val payload = java.io.ByteArrayOutputStream()
+        for (burst in bursts) {
+            val frame = swapped(burst)
+            payload.write(frame, 28, 30716 - 28)
+            payload.write(frame, 30728, 61416 - 30728)
+        }
+        val p = payload.toByteArray()
+        var pos = 0
+        for ((i, au) in stream.withIndex()) {
+            while (pos < p.size && p[pos] == 0.toByte()) pos++
+            assertTrue(
+                "access unit $i of ${stream.size} not next at $pos",
+                pos + au.size <= p.size && p.copyOfRange(pos, pos + au.size).contentEquals(au),
+            )
+            pos += au.size
+        }
+        assertTrue("data after the last access unit", (pos until p.size).all { p[it] == 0.toByte() })
     }
 
     /** 1200 access units at 48 kHz with a branch at access unit 600, a major sync. */

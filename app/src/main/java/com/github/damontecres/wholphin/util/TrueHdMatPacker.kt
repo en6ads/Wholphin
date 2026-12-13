@@ -20,7 +20,8 @@ package com.github.damontecres.wholphin.util
  * Packs TrueHD access units into MAT frames, each sent as one IEC 61937 burst of [BURST_SIZE] bytes:
  * 20 ms of an 8-channel 16-bit stream at 192 kHz (176.4 kHz for the 44.1 kHz family).
  *
- * Feed one access unit at a time to [pack]; take finished bursts with [nextBurst]. Not thread-safe.
+ * Feed one access unit at a time to [pack]; take finished bursts with [nextBurst]. At the end of the stream,
+ * [finish] queues the frame still being filled. Not thread-safe.
  */
 internal class TrueHdMatPacker(
     private val log: (String) -> Unit = {},
@@ -61,6 +62,23 @@ internal class TrueHdMatPacker(
         buffer = ByteArray(0)
         bufferCount = 0
         outputQueue.clear()
+    }
+
+    /**
+     * Ends the stream. A frame only fills as access units arrive, so the last ones would never play: pad the frame
+     * being filled, with its middle and end markers, and queue it. Returns whether a burst was queued; none if no
+     * frame was in progress. Whatever is packed next starts a new stream, at a major sync.
+     */
+    fun finish(): Boolean {
+        val queued = bufferCount > 0
+        if (queued) {
+            fillDataBuffer(MAT_BUFFER_LIMIT - bufferCount, Type.PADDING)
+            flushPacket()
+        }
+        state = State()
+        buffer = ByteArray(0)
+        bufferCount = 0
+        return queued
     }
 
     /** Whether a finished burst is waiting in [nextBurst]. */

@@ -107,7 +107,11 @@ internal class TrueHdIecAudioOutput(
     private val trueHdSampleRate: Int,
 ) : AudioOutput by output {
     private val packer = TrueHdMatPacker { Timber.i("TrueHD MAT: %s", it) }
+
+    // Bursts [output] has not taken yet: those of the input being written, or the tail at the end of the stream
     private var pending = burstBuffer(2).apply { limit(0) }
+    private var inputPacked = false
+    private var stopPending = false
     private var accessUnits = ByteArray(0)
 
     override fun write(
@@ -115,16 +119,29 @@ internal class TrueHdIecAudioOutput(
         encodedAccessUnitCount: Int,
         presentationTimeUs: Long,
     ): Boolean {
-        // A buffer is packed whole on its first call; until its bursts are all written it is retried empty.
-        if (!pending.hasRemaining() && buffer.hasRemaining()) pack(buffer)
+        if (stopPending) {
+            drainTail()
+            if (stopPending) return false
+        }
+        // Media3 retries a buffer until it is fully handled, and takes a buffer with nothing remaining as handled.
+        // So the buffer is packed from a duplicate on its first call and only consumed once every burst packed
+        // from it has been written.
+        if (!inputPacked) {
+            if (!buffer.hasRemaining()) return true
+            pack(buffer.duplicate())
+            inputPacked = true
+        }
         if (pending.hasRemaining()) output.write(pending, 1, presentationTimeUs)
-        return !pending.hasRemaining() && !buffer.hasRemaining()
+        if (pending.hasRemaining()) return false
+        inputPacked = false
+        buffer.position(buffer.limit())
+        return true
     }
 
-    private fun pack(buffer: ByteBuffer) {
-        val size = buffer.remaining()
+    private fun pack(input: ByteBuffer) {
+        val size = input.remaining()
         if (accessUnits.size < size) accessUnits = ByteArray(size)
-        buffer.get(accessUnits, 0, size)
+        input.get(accessUnits, 0, size)
         var pos = 0
         while (pos + 4 <= size) {
             val length = ((accessUnits[pos].toInt() and 0x0f) shl 8 or (accessUnits[pos + 1].toInt() and 0xff)) * 2
@@ -135,7 +152,13 @@ internal class TrueHdIecAudioOutput(
             packer.pack(accessUnits, pos, length)
             pos += length
         }
-        pending.clear()
+        queueBursts()
+    }
+
+    /** Appends the packer's finished bursts to [pending]. */
+    private fun queueBursts() {
+        if (!packer.hasBurst()) return
+        pending.compact()
         while (true) {
             val burst = packer.nextBurst() ?: break
             if (pending.remaining() < burst.size) {
@@ -149,9 +172,35 @@ internal class TrueHdIecAudioOutput(
         pending.flip()
     }
 
+    /**
+     * The last access units sit in a MAT frame that only fills when more arrive: finish that frame and write it,
+     * then stop [output]. A short write is finished from [getPositionUs], which Media3 polls until playback ends.
+     */
+    override fun stop() {
+        packer.finish()
+        queueBursts()
+        stopPending = true
+        drainTail()
+    }
+
+    private fun drainTail() {
+        if (pending.hasRemaining()) output.write(pending, 1, C.TIME_END_OF_SOURCE)
+        if (pending.hasRemaining()) return
+        stopPending = false
+        output.stop()
+    }
+
+    override fun getPositionUs(): Long {
+        if (stopPending) drainTail()
+        return output.positionUs
+    }
+
+    // A seek or flush discards everything not yet written, the frame being filled included
     override fun flush() {
         packer.reset()
         pending.clear().limit(0)
+        inputPacked = false
+        stopPending = false
         output.flush()
     }
 

@@ -34,17 +34,21 @@ internal object TrueHdTestStreams {
         return au
     }
 
-    /** Access units of 2560 bytes, one MAT slot each, with a major sync and output timing every 8th. */
+    /**
+     * Access units of [size] bytes, with a major sync and output timing every 8th. At the default 2560 bytes each
+     * fills its MAT slot; smaller ones leave padding, as real streams do, and 24 then fill one MAT frame.
+     */
     fun steadyStream(
         accessUnits: Int,
         frameSamples: Int = 40,
         ratebits: Int = 0,
+        size: Int = 2560,
     ): List<ByteArray> =
         List(accessUnits) {
             val major = it % 8 == 0
             accessUnit(
                 frameTime = (it * frameSamples) and 0xffff,
-                size = 2560,
+                size = size,
                 majorSync = major,
                 ratebits = ratebits,
                 outputTiming = if (major) ((it + 1) * frameSamples) and 0xffff else null,
