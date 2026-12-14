@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package com.github.damontecres.wholphin.util.usb
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class UsbChannelMapTest {
+    private val stereoConfig = 0x3
+
+    /** FL FR FC LFE BL BR */
+    private val config51Back = 0x3F
+
+    /** FL FR FC LFE SL SR */
+    private val config51Side = 0x60F
+
+    /** FL FR FC LFE BL BR SL SR */
+    private val config71 = 0x63F
+
+    /** FL FR FC LFE BL BR FLC FRC: 7.1 with front centres instead of sides */
+    private val config71Wide = 0xFF
+
+    /** 5.1 on a 5.1 DAC: each channel on its own speaker, in order */
+    @Test
+    fun surround51() {
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, 4, 5), UsbChannelMap.map(6, 6, config51Back))
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, 4, 5), UsbChannelMap.map(6, 6, config51Side))
+    }
+
+    /** 5.1's surround pair goes to a 7.1 DAC's side pair, as a receiver plays it; the backs are silent */
+    @Test
+    fun surround51OnA71Dac() {
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, -1, -1, 4, 5), UsbChannelMap.map(6, 8, config71))
+    }
+
+    /** 7.1 on a 7.1 DAC, in order; not on a DAC without side speakers, nor on a 5.1 one */
+    @Test
+    fun surround71() {
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, 4, 5, 6, 7), UsbChannelMap.map(8, 8, config71))
+        assertNull(UsbChannelMap.map(8, 8, config71Wide))
+        assertNull(UsbChannelMap.map(8, 6, config51Back))
+    }
+
+    /** A channel without a speaker of its own makes the layout unplayable: 5.1's LFE on a DAC without one */
+    @Test
+    fun nothingDropped() {
+        assertNull(UsbChannelMap.map(6, 5, 0x37)) // FL FR FC BL BR
+    }
+
+    /** Stereo and mono on a multichannel DAC: on the fronts, the rest silent */
+    @Test
+    fun stereoAndMono() {
+        assertArrayEquals(intArrayOf(0, 1, -1, -1, -1, -1, -1, -1), UsbChannelMap.map(2, 8, config71))
+        assertArrayEquals(intArrayOf(0, 0), UsbChannelMap.map(1, 2, stereoConfig))
+        assertArrayEquals(intArrayOf(0, 0, -1, -1, -1, -1), UsbChannelMap.map(1, 6, config51Back))
+    }
+
+    /** A DAC that gives no positions takes the channels in order */
+    @Test
+    fun noPositions() {
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, 4, 5, -1, -1), UsbChannelMap.map(6, 8, 0))
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, 4, 5), UsbChannelMap.map(6, 6, 0))
+        assertNull(UsbChannelMap.map(8, 6, 0))
+    }
+
+    /** Positions past those the config gives are channels without a position: silent */
+    @Test
+    fun dacPositions() {
+        assertEquals(listOf(0, 1, null, null), UsbChannelMap.dacPositions(4, stereoConfig))
+        assertEquals("FL FR FC LFE SL SR", UsbChannelMap.names(config51Side))
+        assertEquals("no positions", UsbChannelMap.names(0))
+    }
+
+    private fun alternate(
+        setting: Int,
+        channels: Int,
+        bits: Int,
+        config: Int,
+    ) = UsbAudioAlternate(
+        interfaceNumber = 1,
+        alternateSetting = setting,
+        terminalLink = 1,
+        channels = channels,
+        subslotBytes = if (bits > 16) 4 else 2,
+        bitResolution = bits,
+        sampleRates = emptyList(),
+        continuousRates = null,
+        endpoint = 1,
+        maxPacketBytes = 1024,
+        interval = 1,
+        syncType = 1,
+        feedbackEndpoint = null,
+        feedbackMaxPacketBytes = 0,
+        feedbackInterval = 1,
+        hasRateControl = false,
+        channelConfig = config,
+    )
+
+    /** A DAC with stereo and 7.1 settings: stereo as it is on the stereo one, 5.1 and 7.1 on the 7.1 one */
+    @Test
+    fun routes() {
+        val stereo16 = alternate(1, 2, 16, stereoConfig)
+        val stereo24 = alternate(2, 2, 24, stereoConfig)
+        val surround = alternate(3, 8, 24, config71)
+        val playable = listOf(stereo16, stereo24, surround)
+
+        val forStereo = checkNotNull(UsbDac.route(playable, 2))
+        assertEquals(stereo24, forStereo.alternate)
+        assertNull(forStereo.channelMap)
+
+        val for51 = checkNotNull(UsbDac.route(playable, 6))
+        assertEquals(surround, for51.alternate)
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, -1, -1, 4, 5), for51.channelMap)
+    }
+
+    /** Without a multichannel setting that has the speakers, more than two channels are mixed down to stereo */
+    @Test
+    fun routeMixedDown() {
+        val stereo = alternate(1, 2, 24, stereoConfig)
+        val wide = alternate(2, 8, 24, config71Wide)
+        val route = checkNotNull(UsbDac.route(listOf(stereo, wide), 8))
+        assertEquals(stereo, route.alternate)
+        assertNull(route.channelMap)
+        assertNull(UsbDac.route(listOf(wide), 8))
+    }
+
+    /** Among multichannel settings: the most bits first, then the fewest channels */
+    @Test
+    fun routeMostBits() {
+        val six16 = alternate(1, 6, 16, config51Back)
+        val eight24 = alternate(2, 8, 24, config71)
+        val six24 = alternate(3, 6, 24, config51Back)
+        assertEquals(eight24, UsbDac.route(listOf(six16, eight24), 6)?.alternate)
+        assertEquals(six24, UsbDac.route(listOf(six16, eight24, six24), 6)?.alternate)
+    }
+}

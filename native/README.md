@@ -69,13 +69,40 @@ gitignored output but does not build them:
 ```sh
 ./scripts/build-firetv-fel.sh
 ./scripts/build-firetv-mvc3d.sh
+./scripts/build-firetv-usb-audio.sh
 ./gradlew :app:assembleFiretvRelease
 ```
 
 Add `scripts/build-firetv-audio.sh` (below) for the FFmpeg audio extension.
 `assembleFiretvRelease` fails if an ARMv7 APK (the `armeabi-v7a` split or the
 universal APK) lacks `lib/armeabi-v7a/libwholphinmvc3d.so`, the Blu-ray 3D
-library (`native/mvc3d/README.md`).
+library (`native/mvc3d/README.md`), or `lib/armeabi-v7a/libusb_audio_jni.so`,
+direct USB output's engine (below).
+
+## Direct USB output
+
+`scripts/build-firetv-usb-audio.sh` builds `native/usb-audio/usb_audio_jni.c`,
+which streams PCM to a USB Audio Class 1.0 or 2.0 DAC through usbfs, past
+Android's mixer, volume and resampler. With the experimental Direct USB output
+switch on (off by default), the player takes a USB DAC from Android while a
+video or music plays and gives it back when playback ends. The audio plays at
+its own sample rate, 44.1 kHz or any other rate the DAC lists, and reaches the
+DAC as decoded: 16-bit and 24-bit bit for bit. FLAC is decoded by the FFmpeg
+audio extension (below) when the build has it, instead of Android's decoder.
+Stereo plays on the DAC's stereo setting. Surround (5.1, 7.1 and the other
+layouts the player decodes) plays on a multichannel setting when the DAC has one
+with a speaker for every channel, each channel on the speaker of its position
+(`util/usb/UsbChannelMap.kt`; 5.1's surround pair on a 7.1 DAC's side
+speakers); otherwise it is mixed down to stereo. The DAC keeps its own volume
+and mute: Wholphin reads them, for the log, and never sets them. Android's
+volume and the remote's volume keys do not reach the DAC then: the volume is set
+on the DAC, or on what it feeds. For a DAC without a volume control of its own,
+the experimental USB DAC volume control (off by default) adds a volume to the
+player's menu while the DAC is held: a digital gain from full down to −60 dB,
+kept between videos, with the player's volume (its ducking included) applied on
+top. Off, no gain is applied at all. The music player is built the first time
+music plays: the switch turned on after that applies to music from the app's
+next start.
 
 ## Local audio decoding and library labels
 

@@ -4,10 +4,13 @@ import android.os.Build
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
 import com.github.damontecres.wholphin.ui.nav.Destination
+import com.github.damontecres.wholphin.ui.preferences.ConditionalPreferences
 import com.github.damontecres.wholphin.ui.preferences.PreferenceGroup
 import com.github.damontecres.wholphin.ui.preferences.PreferenceScreenOption
 import com.github.damontecres.wholphin.ui.preferences.PreferenceValidation
 import com.github.damontecres.wholphin.util.Mvc3d
+import com.github.damontecres.wholphin.util.usb.UsbAudioNative
+import com.github.damontecres.wholphin.util.usb.UsbDirectVolume
 
 object ExperimentalPreference {
     val Enable =
@@ -144,6 +147,48 @@ object ExperimentalPreference {
             },
             summary = R.string.truehd_mat_packing_summary,
         )
+
+    /** Direct USB output (UsbDirect): off by default. */
+    val DirectUsbOutput =
+        AppSwitchPreference<AppPreferences>(
+            title = R.string.usb_direct,
+            defaultValue = false,
+            getter = { it.experimentalPreferences.usbDirect },
+            setter = { prefs, value ->
+                prefs.updateExperimentalPreferences { usbDirect = value }
+            },
+            summary = R.string.usb_direct_summary,
+        )
+
+    /**
+     * Direct USB output's digital volume (UsbDirectVolume), for a DAC without its own: off by default. Listed under
+     * Direct USB output's switch, while it is on.
+     */
+    val DirectUsbVolumeControl =
+        AppSwitchPreference<AppPreferences>(
+            title = R.string.usb_direct_volume_control,
+            defaultValue = false,
+            getter = { it.experimentalPreferences.usbDirectVolumeControl },
+            setter = { prefs, value ->
+                prefs.updateExperimentalPreferences { usbDirectVolumeControl = value }
+            },
+            summary = R.string.usb_direct_volume_control_summary,
+        )
+
+    /** That volume, in the player's menu while a DAC is held: dB down from full. */
+    val DirectUsbVolume =
+        AppSliderPreference<AppPreferences>(
+            title = R.string.usb_direct_volume,
+            defaultValue = 0,
+            min = UsbDirectVolume.MIN_DB.toLong(),
+            max = 0,
+            interval = 1,
+            getter = { it.experimentalPreferences.usbDirectVolumeDb.toLong() },
+            setter = { prefs, value ->
+                prefs.updateExperimentalPreferences { usbDirectVolumeDb = value.toInt() }
+            },
+            summarizer = { value -> value?.let { UsbDirectVolume.label(WholphinApplication.instance, it.toInt()) } },
+        )
 }
 
 val experimentalPreferences =
@@ -164,10 +209,27 @@ val experimentalPreferences =
                         add(ExperimentalPreference.DisableAudioOffload)
                         // Only the Cube 3's audio sink has the app's MAT packer
                         if (Build.MODEL == "AFTGAZL") add(ExperimentalPreference.TrueHdMatPacking)
+                        // Last, so that its own setting follows it
+                        if (UsbAudioNative.isAvailable) add(ExperimentalPreference.DirectUsbOutput)
+                    },
+                // Shown after those: Direct USB output's own setting, set in under it (experimentalSubSettings),
+                // only while it is on
+                conditionalPreferences =
+                    buildList {
+                        if (UsbAudioNative.isAvailable) {
+                            val volumeControl = listOf(ExperimentalPreference.DirectUsbVolumeControl)
+                            add(ConditionalPreferences(::usbDirectOn, volumeControl))
+                        }
                     },
             ),
         )
     }
+
+/** Settings set in under the switch they belong to: Direct USB output's. */
+val experimentalSubSettings: Set<AppPreference<AppPreferences, out Any?>> =
+    setOf(ExperimentalPreference.DirectUsbVolumeControl)
+
+private fun usbDirectOn(prefs: AppPreferences) = prefs.experimentalPreferences.usbDirect
 
 /**
  * Get a value from [ExperimentalPreference] or null if not enabled

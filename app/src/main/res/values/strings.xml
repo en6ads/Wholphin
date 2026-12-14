@@ -517,6 +517,13 @@
     <string name="mvc_flip_eyes_off">Off: %1$s</string>
     <string name="mvc_left_eye_first">left eye first</string>
     <string name="mvc_right_eye_first">right eye first</string>
+    <string name="usb_direct">Direct USB output</string>
+    <string name="usb_direct_summary">While Wholphin plays a video or music, a USB DAC is taken from Android and played to directly, past Android\'s mixer, volume and resampler, at the audio\'s own rate and bit depth. The DAC keeps its own volume and mute: set the volume on the DAC, or on what it feeds. Android\'s volume and the remote\'s volume keys don\'t reach it</string>
+    <string name="usb_direct_volume_control">USB DAC volume control</string>
+    <string name="usb_direct_volume_control_summary">A volume in the player\'s menu that turns the sound down digitally, for a DAC without a volume control of its own. Off, the audio goes to the DAC at full, as decoded, untouched</string>
+    <string name="usb_direct_volume">USB DAC volume</string>
+    <string name="usb_direct_volume_full">Full</string>
+    <string name="usb_direct_volume_db">%1$d dB</string>
 
     <string name="discover">Discover</string>
     <string name="request">Request</string>

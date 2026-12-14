@@ -240,8 +240,9 @@ androidComponents {
 
 /**
  * Fails when a Fire TV release's ARMv7 APKs (the armeabi-v7a split and the universal APK, the ones the Cube 3
- * installs) lack the Blu-ray 3D library. scripts/build-firetv-mvc3d.sh builds it into the gitignored jniLibs;
- * Gradle does not, and without it MVC films play in 2D.
+ * installs) lack one of the native libraries below. Their scripts build them into the gitignored jniLibs; Gradle
+ * does not, and without one the app quietly loses its feature: MVC films play in 2D (Blu-ray 3D library), USB
+ * DACs play only through Android's audio (direct USB output's engine).
  */
 abstract class VerifyFiretvNativeLibrariesTask : DefaultTask() {
     @get:InputFiles
@@ -252,7 +253,12 @@ abstract class VerifyFiretvNativeLibrariesTask : DefaultTask() {
 
     @TaskAction
     fun verify() {
-        val library = "lib/armeabi-v7a/libwholphinmvc3d.so"
+        // Each library, and the script that builds it
+        val libraries =
+            mapOf(
+                "lib/armeabi-v7a/libwholphinmvc3d.so" to "scripts/build-firetv-mvc3d.sh",
+                "lib/armeabi-v7a/libusb_audio_jni.so" to "scripts/build-firetv-usb-audio.sh",
+            )
         val apks =
             builtArtifactsLoader.get().load(apkFolder.get())
                 ?: throw GradleException("No APKs in ${apkFolder.get()}")
@@ -263,13 +269,15 @@ abstract class VerifyFiretvNativeLibrariesTask : DefaultTask() {
         if (armv7.isEmpty()) throw GradleException("No armeabi-v7a APK in ${apkFolder.get()}")
         armv7.forEach { apk ->
             ZipFile(apk.outputFile).use { zip ->
-                if (zip.getEntry(library) == null) {
+                val missing = libraries.filterKeys { zip.getEntry(it) == null }
+                if (missing.isNotEmpty()) {
                     throw GradleException(
-                        "${File(apk.outputFile).name} lacks $library: run scripts/build-firetv-mvc3d.sh first",
+                        "${File(apk.outputFile).name} lacks ${missing.keys.joinToString()}: " +
+                            "run ${missing.values.joinToString(" and ")} first",
                     )
                 }
             }
-            logger.lifecycle("${File(apk.outputFile).name}: $library")
+            logger.lifecycle("${File(apk.outputFile).name}: ${libraries.keys.joinToString()}")
         }
     }
 }

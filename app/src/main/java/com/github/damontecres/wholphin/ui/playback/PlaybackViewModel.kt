@@ -43,6 +43,7 @@ import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.mpv.MpvPlayer
 import com.github.damontecres.wholphin.preferences.AppPreference
+import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
@@ -87,6 +88,7 @@ import com.github.damontecres.wholphin.util.mpv.mpvDeviceProfile
 import com.github.damontecres.wholphin.util.profile.Codec
 import com.github.damontecres.wholphin.util.subtitleMimeTypes
 import com.github.damontecres.wholphin.util.supportItemKinds
+import com.github.damontecres.wholphin.util.usb.UsbDirectVolume
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -97,6 +99,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -1511,6 +1514,19 @@ class PlaybackViewModel
         private var mvcRetries = 0
         private var mvcLastRetryMs = 0L
 
+        /** The app preferences as they change, for the USB DAC volume in the player's menu */
+        val appPreferences: Flow<AppPreferences> = userPreferencesService.flow.map { it.appPreferences }
+
+        /** Direct USB output's volume changed in the player's menu: kept, and applied to what plays at once. */
+        fun changeUsbDacVolume(transform: (AppPreferences) -> AppPreferences) {
+            viewModelScope.launch(ExceptionHandler()) {
+                userPreferencesService.update(transform)
+                val preferences = userPreferencesService.getCurrent().appPreferences
+                val db = preferences.experimentalPreferences.usbDirectVolumeDb
+                UsbDirectVolume.setDb(db)
+            }
+        }
+
         /** The 3D UI depth chosen in the playback menu: applied to the running session and kept as the setting. */
         fun setMvcUiDepth(px: Int) {
             Mvc3d.setUiDepth(px)
@@ -1600,6 +1616,7 @@ class PlaybackViewModel
             Mvc3d.before2d(null)
             Mvc3dDiagnostics.detach(context, null)
             disconnectPlayer()
+            playerFactory.releaseUsbDac() // after the player, whose audio output plays to it
             activityListener = null
         }
 

@@ -103,6 +103,8 @@ import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.Media3SubtitleOverride
 import com.github.damontecres.wholphin.util.Mvc3d
+import com.github.damontecres.wholphin.util.usb.UsbDirect
+import com.github.damontecres.wholphin.util.usb.UsbDirectVolume
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -357,6 +359,10 @@ fun PlaybackPageContent(
     // a 3D session that shows the UI over both eyes: controls, overlays and subtitles drawn once per eye
     val stereoUi by Mvc3d.stereoUi.collectAsState()
     val stereoEyes by Mvc3d.eyes.collectAsState()
+    // Direct USB output's volume in the menu: while a DAC is held and its volume control is on
+    val appPreferences by viewModel.appPreferences.collectAsState(initial = null)
+    val usbDacHeld by UsbDirect.held.collectAsState()
+    val usbDacVolumeDb by UsbDirectVolume.db.collectAsState()
     Box(
         modifier
             .onPreviewKeyEvent { event ->
@@ -823,6 +829,7 @@ fun PlaybackPageContent(
                     maxBitrate = state.maxBitrate,
                     stereoEyes = stereoEyes,
                     stereoDepthPx = stereoUi?.depthPx?.toInt(),
+                    usbDacVolume = if (usbDacHeld && usbDacVolumeDb != null) appPreferences else null,
                 ),
             onDismissRequest = {
                 playbackDialog =
@@ -831,6 +838,7 @@ fun PlaybackPageContent(
                         PlaybackDialogType.PLAYBACK_SPEED,
                         PlaybackDialogType.VIDEO_SCALE,
                         PlaybackDialogType.STEREO_DEPTH,
+                        PlaybackDialogType.USB_DAC_VOLUME,
                         -> PlaybackDialogType.SETTINGS
 
                         else -> null
@@ -851,6 +859,7 @@ fun PlaybackPageContent(
             },
             onPlaybackActionClick = onPlaybackActionClick,
             onChangeSubtitleDelay = { viewModel.updateSubtitleDelay(it) },
+            onChangeUsbDacVolume = { viewModel.changeUsbDacVolume(it) },
             enableSubtitleDelay = player is MpvPlayer,
             enableVideoScale = player !is MpvPlayer,
         )

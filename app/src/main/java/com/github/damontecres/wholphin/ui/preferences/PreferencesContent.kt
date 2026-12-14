@@ -61,6 +61,7 @@ import com.github.damontecres.wholphin.preferences.SkipSegmentPreferences
 import com.github.damontecres.wholphin.preferences.advancedPreferences
 import com.github.damontecres.wholphin.preferences.basicPreferences
 import com.github.damontecres.wholphin.preferences.experimentalPreferences
+import com.github.damontecres.wholphin.preferences.experimentalSubSettings
 import com.github.damontecres.wholphin.preferences.lazyListWrapScrolling
 import com.github.damontecres.wholphin.preferences.screensaverPreferences
 import com.github.damontecres.wholphin.preferences.updatePlaybackPreferences
@@ -315,6 +316,8 @@ fun PreferencesContent(
                             val focused = interactionSource.collectIsFocusedAsState().value
                             val focusModifier =
                                 Modifier
+                                    // A switch's own settings, set in under it
+                                    .ifElse(pref in experimentalSubSettings, Modifier.padding(start = 32.dp))
                                     .ifElse(
                                         groupIndex == focusedIndex.first && prefIndex == focusedIndex.second,
                                         Modifier.focusRequester(focusRequester),

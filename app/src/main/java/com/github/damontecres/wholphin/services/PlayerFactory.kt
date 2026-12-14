@@ -9,6 +9,7 @@ import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.ExperimentalApi
@@ -19,6 +20,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -61,6 +63,10 @@ import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.TrueHdIecOutputProvider
 import com.github.damontecres.wholphin.util.TrueHdIecTrackFormat
 import com.github.damontecres.wholphin.util.WholphinDispatchers
+import com.github.damontecres.wholphin.util.usb.UsbAudioNative
+import com.github.damontecres.wholphin.util.usb.UsbDirect
+import com.github.damontecres.wholphin.util.usb.UsbDirectOutputProvider
+import com.github.damontecres.wholphin.util.usb.UsbDirectVolume
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -87,10 +93,70 @@ class PlayerFactory
         @param:ApplicationContext private val context: Context,
         @param:AuthOkHttpClient private val authOkHttpClient: OkHttpClient,
         private val deviceProfileService: DeviceProfileService,
+        private val usbDirect: UsbDirect,
     ) {
         @Volatile
         var currentPlayer: Player? = null
             private set
+
+        /** Whether the player played when a USB DAC was plugged in, to play on once it is taken. */
+        private var playingWhenDacPluggedIn = false
+
+        /** The music player ([createAudioPlayer]), and whether it was built for direct USB output. */
+        private var audioPlayer: Player? = null
+        private var audioPlayerUsbDirect = false
+
+        /** The player a USB DAC plays for: the video's while it is open, else the music's (a video stops music). */
+        private fun dacPlayer(): Player? = currentPlayer?.takeUnless { it.isReleased } ?: audioPlayer
+
+        init {
+            // The USB DAC unplugged while it played: pause, rather than go on from the TV
+            usbDirect.onLost = { dacPlayer()?.pause() }
+            // A DAC plugged in while the player plays: paused while it is taken (Android asks for permission). Android's
+            // audio output then fails at its next write and the next one plays to the DAC (UsbDirectOutputProvider).
+            usbDirect.onPluggedIn = {
+                playingWhenDacPluggedIn = dacPlayer()?.playWhenReady == true
+                dacPlayer()?.pause()
+            }
+            usbDirect.onTaken = { if (playingWhenDacPluggedIn) dacPlayer()?.play() }
+        }
+
+        /** Playback ended: a USB DAC held for direct output goes back to Android. */
+        fun releaseUsbDac() = usbDirect.close()
+
+        /** Direct USB output's switch, in a build with the native USB library. */
+        fun usbDirectOn(appPreferences: AppPreferences): Boolean =
+            appPreferences.experimentalPreferences.get { this.usbDirect } == true && UsbAudioNative.isAvailable
+
+        /**
+         * Takes the USB DAC for a player built for direct USB output: one plugged in, now or while it plays, is taken
+         * from Android for it (UsbDirect). Sets its volume control too.
+         */
+        private suspend fun takeUsbDac(
+            appPreferences: AppPreferences,
+            usbDirectOn: Boolean,
+        ) {
+            usbDirect.take(usbDirectOn)
+            // Its volume control, off by default: the audio then goes to the DAC as decoded
+            UsbDirectVolume.configure(
+                enabled = usbDirectOn && appPreferences.experimentalPreferences.get { usbDirectVolumeControl } == true,
+                db = appPreferences.experimentalPreferences.usbDirectVolumeDb,
+            )
+        }
+
+        /**
+         * Music starts: the USB DAC is taken for it as for a video, when the music player was built with Direct USB
+         * output's switch on. It is built the first time music plays: the switch turned on after that applies to music
+         * from the app's next start.
+         */
+        suspend fun takeUsbDacForMusic(appPreferences: AppPreferences) {
+            if (audioPlayerUsbDirect) takeUsbDac(appPreferences, usbDirectOn(appPreferences))
+        }
+
+        /** Music stopped: a USB DAC held for it goes back to Android. */
+        fun releaseUsbDacForMusic() {
+            if (audioPlayerUsbDirect) usbDirect.close()
+        }
 
         suspend fun createVideoPlayer(
             backend: PlayerBackend,
@@ -110,6 +176,7 @@ class PlayerFactory
                     PlayerBackend.PREFER_MPV,
                     PlayerBackend.MPV,
                     -> {
+                        usbDirect.take(enabled = false) // mpv plays through Android's audio
                         val enableHardwareDecoding = prefs.mpvOptions.enableHardwareDecoding
                         val useGpuNext = prefs.mpvOptions.useGpuNext
                         MpvPlayer(context, enableHardwareDecoding, useGpuNext)
@@ -134,13 +201,18 @@ class PlayerFactory
                         val trueHdMatPacking =
                             appPreferences.experimentalPreferences.get { truehdMatPacking } ?: false
                         if (mvc3d) Mvc3d.uiDepthPx = appPreferences.experimentalPreferences.mvcUiDepth
+                        // Direct USB output, with its own switch (off by default)
+                        val usbDirectOn = usbDirectOn(appPreferences)
+                        takeUsbDac(appPreferences, usbDirectOn)
                         Timber.v(
-                            "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s, mvc3d=%s, trueHdMatPacking=%s",
+                            "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s, mvc3d=%s, " +
+                                "trueHdMatPacking=%s, usbDirect=%s",
                             extensions,
                             prefs.overrides.assPlaybackMode,
                             convertDolbyVisionProfile7,
                             mvc3d,
                             trueHdMatPacking,
+                            usbDirectOn,
                         )
                         val rendererMode =
                             when (extensions) {
@@ -167,6 +239,7 @@ class PlayerFactory
                                 nativeP7Track,
                                 mvc3d,
                                 trueHdMatPacking,
+                                usbDirect.takeIf { usbDirectOn },
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -238,9 +311,14 @@ class PlayerFactory
             return PlayerCreation(newPlayer, assHandler)
         }
 
+        /**
+         * The music player. With [usbDirect] (Direct USB output's switch, [usbDirectOn]) it plays to a USB DAC that
+         * [takeUsbDacForMusic] takes, as a video's player does.
+         */
         fun createAudioPlayer(
             disableAudioOffload: Boolean,
             extensions: MediaExtensionStatus = MediaExtensionStatus.MES_FALLBACK,
+            usbDirect: Boolean = false,
         ): ExoPlayer {
             val rendererMode =
                 when (extensions) {
@@ -251,7 +329,7 @@ class PlayerFactory
                 }
             val extractorsFactory = createExtractorsFactory()
             val renderersFactory: RenderersFactory =
-                WholphinRenderersFactory(context, false)
+                WholphinRenderersFactory(context, false, usbDirect = this.usbDirect.takeIf { usbDirect })
                     .setEnableDecoderFallback(true)
                     .setExtensionRendererMode(rendererMode)
             val mediaSourceFactory =
@@ -275,6 +353,8 @@ class PlayerFactory
                             .build(),
                         true,
                     )
+                    audioPlayer = it
+                    audioPlayerUsbDirect = usbDirect
                 }
         }
 
@@ -355,6 +435,11 @@ class WholphinRenderersFactory(
     private val nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
     private val mvc3d: Boolean = false,
     private val trueHdMatPacking: Boolean = false,
+    /**
+     * Direct USB output: plays to the USB DAC it holds or takes while the player plays, past Android's audio (null:
+     * Android's audio, as before).
+     */
+    private val usbDirect: UsbDirect? = null,
 ) : DefaultRenderersFactory(context) {
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
         val delegate = super.getCodecAdapterFactory()
@@ -384,7 +469,19 @@ class WholphinRenderersFactory(
         enableAudioOutputPlaybackParams: Boolean,
     ): AudioSink? {
         val isCube3 = Build.MODEL == "AFTGAZL"
-        if (!isCube3) return super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+        if (!isCube3 && usbDirect == null) {
+            return super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+        }
+        if (!isCube3) {
+            // Float output: 24-bit and 32-bit sources reach the DAC as decoded, not cut to 16 bits
+            return DefaultAudioSink
+                .Builder(context)
+                .setEnableFloatOutput(true)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioOutputProvider(
+                    UsbDirectOutputProvider(checkNotNull(usbDirect), AudioTrackAudioOutputProvider.Builder(context).build()),
+                ).build()
+        }
         val trueHdIecTrackFormat = TrueHdIecTrackFormat()
         val outputProvider =
             AudioTrackAudioOutputProvider
@@ -402,9 +499,48 @@ class WholphinRenderersFactory(
                 .Builder(context)
                 .setEnableFloatOutput(true)
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                .setAudioOutputProvider(cubeOutputProvider)
+                .setAudioOutputProvider(usbDirect?.let { UsbDirectOutputProvider(it, cubeOutputProvider) } ?: cubeOutputProvider)
                 .build()
         return HdmiReconnectAudioSink(sink, context, cubeOutputProvider)
+    }
+
+    @Suppress("LongParameterList") // Defined by DefaultRenderersFactory
+    override fun buildAudioRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        audioSink: AudioSink,
+        eventHandler: Handler,
+        eventListener: AudioRendererEventListener,
+        out: ArrayList<Renderer>,
+    ) {
+        // Direct USB output: FLAC is decoded by FFmpeg, as the source has it (24-bit stays 24-bit), not by Android's
+        // decoder. Only when the FFmpeg extension is in the build and turned on: else Android's decoder, as before.
+        val flacByFfmpeg =
+            usbDirect != null && extensionRendererMode != EXTENSION_RENDERER_MODE_OFF && ffmpegDecodes(MimeTypes.AUDIO_FLAC)
+        val selector =
+            if (flacByFfmpeg) {
+                MediaCodecSelector { mimeType, secure, tunneling ->
+                    if (mimeType == MimeTypes.AUDIO_FLAC) {
+                        emptyList()
+                    } else {
+                        mediaCodecSelector.getDecoderInfos(mimeType, secure, tunneling)
+                    }
+                }
+            } else {
+                mediaCodecSelector
+            }
+        super.buildAudioRenderers(
+            context,
+            extensionRendererMode,
+            selector,
+            enableDecoderFallback,
+            audioSink,
+            eventHandler,
+            eventListener,
+            out,
+        )
     }
 
     @OptIn(ExperimentalApi::class)
@@ -491,3 +627,21 @@ class WholphinRenderersFactory(
         }
     }
 }
+
+/**
+ * Whether the FFmpeg extension is in this build and decodes [mimeType]. Looked up by name: a build may have no FFmpeg
+ * extension.
+ */
+private fun ffmpegDecodes(mimeType: String): Boolean =
+    try {
+        Class
+            .forName("androidx.media3.decoder.ffmpeg.FfmpegLibrary")
+            .getMethod("supportsFormat", String::class.java)
+            .invoke(null, mimeType) == true
+    } catch (e: ReflectiveOperationException) {
+        Timber.i("FFmpeg extension: not in this build (%s)", e.javaClass.simpleName)
+        false
+    } catch (e: LinkageError) {
+        Timber.w(e, "FFmpeg extension: its library did not load")
+        false
+    }

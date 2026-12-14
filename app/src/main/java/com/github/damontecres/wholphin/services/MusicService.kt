@@ -86,16 +86,14 @@ class MusicService
         private val audioFormats by lazy { listOf(*supportedAudioCodecs) }
 
         val player: Player by lazy {
-            val disableAudioOffload =
-                runBlocking {
-                    userPreferencesService
-                        .getCurrent()
-                        .appPreferences.experimentalPreferences
-                        .get { disableAudioOffload } ?: false
-                }
+            val appPreferences = runBlocking { userPreferencesService.getCurrent().appPreferences }
+            val disableAudioOffload = appPreferences.experimentalPreferences.get { disableAudioOffload } ?: false
             playerFactory
-                .createAudioPlayer(disableAudioOffload = disableAudioOffload)
-                .also {
+                .createAudioPlayer(
+                    disableAudioOffload = disableAudioOffload,
+                    // Direct USB output: the switch as it is now (one built player plays all music)
+                    usbDirect = playerFactory.usbDirectOn(appPreferences),
+                ).also {
                     it.addListener(MusicPlayerListener(it, _state))
                 }
         }
@@ -141,6 +139,8 @@ class MusicService
                     }
                 }
             }
+            // Direct USB output: a USB DAC is taken for the music, as for a video
+            playerFactory.takeUsbDacForMusic(userPreferencesService.getCurrent().appPreferences)
             onMain {
                 player.prepare()
                 player.play()
@@ -168,6 +168,7 @@ class MusicService
                     activityTracker = null
                     player.stop()
                     player.setMediaItems(emptyList())
+                    playerFactory.releaseUsbDacForMusic() // after the player, whose audio output plays to it
                 }
                 _state.update {
                     MusicServiceState.EMPTY

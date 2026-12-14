@@ -23,5 +23,11 @@
   private final float outlineWidth;
 }
 
+# Direct USB output asks the FFmpeg extension, by name, whether it decodes FLAC (PlayerFactory's ffmpegDecodes): a build
+# may have no extension
+-keep class androidx.media3.decoder.ffmpeg.FfmpegLibrary {
+  public static boolean supportsFormat(java.lang.String);
+}
+
 # Keep external/native functions
 -keep class com.suyashbelekar.exoplayerhdrutils.libdovi.LibDovi { *; }

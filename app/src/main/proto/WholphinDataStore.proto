@@ -256,7 +256,14 @@ message ExperimentalPreferences {
   bool mvc_frame_packing = 7;
   // 3D (frame packed) sessions: how far menus and subtitles are drawn in front of the screen, px per eye
   int32 mvc_ui_depth = 8;
-  // Fields 9 to 13 are used by Omniphony (signde/Wholphin#4)
+  // Fields 9 and 10 are used by Omniphony (signde/Wholphin#4)
+  // Direct USB output: while Wholphin plays, a USB DAC is taken from Android and played to directly. Off by default
+  bool usb_direct = 11;
+  // Direct USB output's volume control: a digital volume in the player's menu, for a DAC without a volume control of
+  // its own. Off by default: the audio goes to the DAC at full, as decoded
+  bool usb_direct_volume_control = 12;
+  // That volume, in dB down from full (0, the default, is full)
+  int32 usb_direct_volume_db = 13;
   // Cube 3 TrueHD passthrough: the app packs MAT (Kodi's packer) and sends IEC 61937, instead of raw TrueHD for
   // Fire OS's Dolby encoder to pack. Off by default
   bool truehd_mat_packing = 14;
