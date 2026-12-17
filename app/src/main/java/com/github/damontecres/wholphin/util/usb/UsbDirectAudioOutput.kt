@@ -3,6 +3,7 @@
 
 package com.github.damontecres.wholphin.util.usb
 
+import android.media.AudioTrack
 import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
@@ -18,6 +19,9 @@ import java.util.concurrent.CopyOnWriteArraySet
  * default) no volume is applied: 16-bit and 24-bit audio reaches the DAC bit for bit, as decoded. On, the volume is the
  * player's (its ducking included) times the control's ([UsbDirectVolume]). The DAC's own volume and mute are left as
  * they are.
+ *
+ * Its calls to the native stream hold [lock]: [detach] stops the stream from another thread while the player still
+ * has the output.
  */
 @Suppress("TooManyFunctions") // AudioOutput's
 class UsbDirectAudioOutput(
@@ -33,6 +37,12 @@ class UsbDirectAudioOutput(
     private val lock = Any()
     private var released = false
 
+    /** The native stream is closed: by [release], or by [detach]. Under [lock]. */
+    private var closed = false
+    private var detached = false
+    private var lastFrames = 0L
+    private val capacityFrames = UsbAudioNative.nativeCapacityFrames(handle)
+
     private var scratch: ByteBuffer? = null
 
     @Volatile
@@ -44,15 +54,28 @@ class UsbDirectAudioOutput(
         applyGain()
     }
 
+    /**
+     * The DAC is handed back while the player still has this output: the stream stops now, and the output's next
+     * write fails, recoverably, so that the player opens a new output (Android's) and plays on there.
+     */
+    fun detach() {
+        synchronized(lock) {
+            if (closed) return
+            closed = true
+            detached = true
+            UsbAudioNative.nativeClose(handle)
+        }
+    }
+
     override fun play() {
         playing = true
-        UsbAudioNative.nativeSetPlaying(handle, true)
+        synchronized(lock) { if (!closed) UsbAudioNative.nativeSetPlaying(handle, true) }
     }
 
     override fun pause() {
         playing = false
         advancing = false
-        UsbAudioNative.nativeSetPlaying(handle, false)
+        synchronized(lock) { if (!closed) UsbAudioNative.nativeSetPlaying(handle, false) }
     }
 
     override fun write(
@@ -60,22 +83,28 @@ class UsbDirectAudioOutput(
         encodedAccessUnitCount: Int,
         presentationTimeUs: Long,
     ): Boolean {
-        val error = UsbAudioNative.nativeError(handle)
-        if (error != 0) {
-            // ENODEV: the DAC was unplugged. Recoverable: a new output goes to Android's audio.
-            throw AudioOutput.WriteException(error, true)
-        }
-        ended = false
-        val taken =
-            if (buffer.isDirect) {
-                UsbAudioNative.nativeWrite(handle, buffer, buffer.position(), buffer.remaining(), config.encoding, channels)
-            } else {
-                val copy = directCopy(buffer)
-                UsbAudioNative.nativeWrite(handle, copy, 0, copy.remaining(), config.encoding, channels)
+        val underran: Boolean
+        synchronized(lock) {
+            // Handed back: recoverable, a new output goes to Android's audio
+            if (detached) throw AudioOutput.WriteException(AudioTrack.ERROR_DEAD_OBJECT, true)
+            val error = UsbAudioNative.nativeError(handle)
+            if (error != 0) {
+                // ENODEV: the DAC was unplugged. Recoverable: a new output goes to Android's audio.
+                throw AudioOutput.WriteException(error, true)
             }
-        if (taken < 0) throw AudioOutput.WriteException(taken, false)
-        buffer.position(buffer.position() + taken)
-        if (UsbAudioNative.nativeTakeUnderruns(handle) > 0 && playing && !ended) {
+            ended = false
+            val taken =
+                if (buffer.isDirect) {
+                    UsbAudioNative.nativeWrite(handle, buffer, buffer.position(), buffer.remaining(), config.encoding, channels)
+                } else {
+                    val copy = directCopy(buffer)
+                    UsbAudioNative.nativeWrite(handle, copy, 0, copy.remaining(), config.encoding, channels)
+                }
+            if (taken < 0) throw AudioOutput.WriteException(taken, false)
+            buffer.position(buffer.position() + taken)
+            underran = UsbAudioNative.nativeTakeUnderruns(handle) > 0
+        }
+        if (underran && playing && !ended) {
             for (listener in listeners) listener.onUnderrun()
         }
         return !buffer.hasRemaining()
@@ -94,7 +123,7 @@ class UsbDirectAudioOutput(
 
     override fun flush() {
         advancing = false
-        UsbAudioNative.nativeFlush(handle)
+        synchronized(lock) { if (!closed) UsbAudioNative.nativeFlush(handle) }
     }
 
     override fun stop() {
@@ -108,13 +137,16 @@ class UsbDirectAudioOutput(
             if (released) return
             released = true
             onReleased(this)
-            UsbAudioNative.nativeClose(handle)
+            if (!closed) {
+                closed = true
+                UsbAudioNative.nativeClose(handle)
+            }
         }
         for (listener in listeners) listener.onReleased()
     }
 
     /** The errno that stopped the stream, or 0 (also once released). Safe from any thread. */
-    val errorCode: Int get() = synchronized(lock) { if (released) 0 else UsbAudioNative.nativeError(handle) }
+    val errorCode: Int get() = synchronized(lock) { if (closed) 0 else UsbAudioNative.nativeError(handle) }
 
     /** The player's volume, and its ducking: applied only with the USB DAC volume control on ([UsbDirectVolume.gain]). */
     override fun setVolume(volume: Float) {
@@ -125,11 +157,13 @@ class UsbDirectAudioOutput(
     /** A gain of exactly 1 (the control off, or everything at full) the native stream passes bit for bit. */
     private fun applyGain() {
         val gain = UsbDirectVolume.gain(playerVolume)
-        synchronized(lock) { if (!released) UsbAudioNative.nativeSetGain(handle, gain) }
+        synchronized(lock) { if (!closed) UsbAudioNative.nativeSetGain(handle, gain) }
     }
 
     override fun getPositionUs(): Long {
-        val frames = UsbAudioNative.nativePlayedFrames(handle)
+        // Once closed, where it stopped
+        val frames = synchronized(lock) { if (closed) lastFrames else UsbAudioNative.nativePlayedFrames(handle) }
+        lastFrames = frames
         if (playing && !advancing && frames > 0) {
             advancing = true
             val startedMs = System.currentTimeMillis() - frames * MILLIS_PER_SECOND / config.sampleRate
@@ -140,9 +174,9 @@ class UsbDirectAudioOutput(
 
     /** The DAC's clock as its feedback reports it, in Hz. */
     val measuredRate: Double
-        get() = synchronized(lock) { if (released) 0.0 else UsbAudioNative.nativeMeasuredRate(handle) }
+        get() = synchronized(lock) { if (closed) 0.0 else UsbAudioNative.nativeMeasuredRate(handle) }
 
-    override fun getBufferSizeInFrames(): Long = UsbAudioNative.nativeCapacityFrames(handle)
+    override fun getBufferSizeInFrames(): Long = capacityFrames
 
     override fun isOffloadedPlayback() = false
 

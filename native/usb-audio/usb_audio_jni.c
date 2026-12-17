@@ -4,9 +4,9 @@
 // rate and hands over the usbfs file descriptor; this streams. Built by scripts/build-firetv-usb-audio.sh.
 //
 // The PCM written here is converted to int32 frames of the DAC's channels (left-justified, so 16-bit and 24-bit input
-// stays bit-exact) into a ring: on a stereo setting one or two channels as they are and more mixed down to stereo, on
-// a multichannel one each channel where Kotlin's channel map puts it (UsbChannelMap). A thread keeps data URBs in
-// flight, filling each packet with as many frames as the DAC's feedback asks for
+// stays bit-exact) into a ring, each of the DAC's channels by Kotlin's mix (UsbDac.route): one of the written channels
+// as it is, a mix of them (folded to 5.1 or mixed down to stereo: UsbDownmixes), or silence. A thread keeps data URBs
+// in flight, filling each packet with as many frames as the DAC's feedback asks for
 // (asynchronous DACs) or the nominal rate (the others). Without a feedback endpoint a fractional accumulator spreads
 // the rate over the packets.
 #include <errno.h>
@@ -35,6 +35,8 @@
 #define MAX_PACKETS 64
 #define RING_MILLIS 250
 #define MAX_DAC_CHANNELS 32
+#define MAX_SOURCE_CHANNELS 8
+#define MIXED (-2)
 
 // media3's C.ENCODING_* values (the same as AudioFormat's).
 #define ENC_PCM_16 2
@@ -64,8 +66,11 @@ typedef struct Engine {
     int high_speed;
     int rate, subslot, max_packet;
     int channels;                  // the DAC's, per frame
-    int mapped;                    // whether map applies (else a stereo setting: stereo as it is, more mixed down)
-    int map[MAX_DAC_CHANNELS];     // for each DAC channel, the written PCM's channel that plays on it, or -1
+    int source_channels;           // the written PCM's, per frame
+    int pass[MAX_DAC_CHANNELS];    // for each DAC channel, the written channel it plays as it is, -1 silence, or MIXED
+    float mix[MAX_DAC_CHANNELS][MAX_SOURCE_CHANNELS]; // a MIXED one's weights
+    int any_mixed;                 // whether any channel is MIXED
+    int limit;                     // whether MIXED channels are softly limited (a mix that can pass full scale)
     int32_t *scratch;              // one packet's samples
     int packet_micros; // service interval of the data endpoint
     int packets_per_urb;
@@ -304,18 +309,32 @@ JNIEXPORT jint JNICALL JNI_FN(nativeSpeed)(JNIEnv *env, jclass cls, jint fd) {
 JNIEXPORT jlong JNICALL JNI_FN(nativeOpen)(JNIEnv *env, jclass cls, jint fd, jint epOut, jint dataInterval,
                                            jint maxPacket, jint epFeedback, jint feedbackMaxPacket,
                                            jint feedbackInterval, jboolean highSpeed, jint rate, jint subslot,
-                                           jint dacChannels, jintArray channelMap) {
+                                           jint dacChannels, jint sourceChannels, jfloatArray mix,
+                                           jboolean limit) {
     (void)cls;
-    // A map for each of the DAC's channels, or none on a stereo setting.
-    jsize mapLength = channelMap ? (*env)->GetArrayLength(env, channelMap) : 0;
+    // A row of weights, one for each written channel, for each of the DAC's channels.
     if (dacChannels < 1 || dacChannels > MAX_DAC_CHANNELS || subslot < 2 || subslot > 4) return 0;
-    if (channelMap ? mapLength != dacChannels : dacChannels != 2) return 0;
+    if (sourceChannels < 1 || sourceChannels > MAX_SOURCE_CHANNELS || !mix) return 0;
+    if ((*env)->GetArrayLength(env, mix) != dacChannels * sourceChannels) return 0;
     Engine *e = calloc(1, sizeof(Engine));
     if (!e) return 0;
     e->channels = dacChannels;
-    if (channelMap) {
-        e->mapped = 1;
-        (*env)->GetIntArrayRegion(env, channelMap, 0, mapLength, e->map);
+    e->source_channels = sourceChannels;
+    e->limit = limit;
+    float weights[MAX_DAC_CHANNELS * MAX_SOURCE_CHANNELS];
+    (*env)->GetFloatArrayRegion(env, mix, 0, dacChannels * sourceChannels, weights);
+    for (int c = 0; c < dacChannels; c++) {
+        // A single weight of exactly 1 passes that channel on as it is; none is silence.
+        int used = 0, last = -1;
+        for (int s = 0; s < sourceChannels; s++) {
+            e->mix[c][s] = weights[c * sourceChannels + s];
+            if (e->mix[c][s] != 0.0f) {
+                used++;
+                last = s;
+            }
+        }
+        e->pass[c] = used == 0 ? -1 : used == 1 && e->mix[c][last] == 1.0f ? last : MIXED;
+        if (e->pass[c] == MIXED) e->any_mixed = 1;
     }
     // Its own descriptor: the connection may be closed (DAC unplugged, output turned off) while this still runs.
     e->fd = dup(fd);
@@ -351,10 +370,10 @@ JNIEXPORT jlong JNICALL JNI_FN(nativeOpen)(JNIEnv *env, jclass cls, jint fd, jin
     }
     pthread_mutex_init(&e->lock, NULL);
     atomic_store(&e->running, 1);
-    LOGI("open: %d Hz, %d ch%s, %d-byte subslot, endpoint 0x%02x (%d us packets, %d per URB, max %d bytes), "
+    LOGI("open: %d Hz, %d ch from %d%s, %d-byte subslot, endpoint 0x%02x (%d us packets, %d per URB, max %d bytes), "
          "feedback 0x%02x",
-         rate, e->channels, e->mapped ? " mapped" : "", subslot, e->ep_out, e->packet_micros, e->packets_per_urb,
-         maxPacket, e->ep_feedback);
+         rate, e->channels, e->source_channels, e->any_mixed ? (e->limit ? " mixed, limited" : " mixed") : "", subslot,
+         e->ep_out, e->packet_micros, e->packets_per_urb, maxPacket, e->ep_feedback);
     if (!allocated || pthread_create(&e->thread, NULL, stream, e) != 0) {
         for (int i = 0; i < DATA_URBS; i++) free(e->data[i].buffer);
         pthread_mutex_destroy(&e->lock);
@@ -402,23 +421,10 @@ static inline int32_t sample_at(const uint8_t *p, int encoding, int index) {
     }
 }
 
-// Stereo from up to eight channels in Android's order (FL FR FC LFE BL BR SL SR, with 3-7 channel layouts the same
-// prefix): centre and surrounds at -3 dB, LFE left out, and the sum scaled so it cannot clip.
-static void downmix(const float *in, int channels, float *l, float *r) {
-    const float k = 0.70710678f;
-    float fl = in[0], fr = in[1], c = 0, sl = 0, sr = 0;
-    int surround_pairs = 0;
-    switch (channels) {
-    case 3: c = in[2]; break;
-    case 4: sl = in[2]; sr = in[3]; surround_pairs = 1; break;
-    case 5: c = in[2]; sl = in[3]; sr = in[4]; surround_pairs = 1; break;
-    case 6: c = in[2]; sl = in[4]; sr = in[5]; surround_pairs = 1; break;
-    case 7: c = in[2]; sl = in[5] + k * in[4]; sr = in[6] + k * in[4]; surround_pairs = 1; break;
-    default: c = in[2]; sl = in[4] + in[6]; sr = in[5] + in[7]; surround_pairs = 2; break;
-    }
-    float norm = 1.0f / (1.0f + (channels == 4 ? 0 : k) + k * (float)surround_pairs);
-    *l = (fl + k * c + k * sl) * norm;
-    *r = (fr + k * c + k * sr) * norm;
+// Unchanged up to 0.9 of full scale, then easing towards it (Jam Tart's limiter for mixes that sum past full scale).
+static inline float soft_limit(float x) {
+    float m = fabsf(x);
+    return m <= 0.9f ? x : copysignf(0.9f + 0.1f * tanhf((m - 0.9f) / 0.1f), x);
 }
 
 // Converts and queues what fits; returns the bytes taken.
@@ -427,7 +433,7 @@ JNIEXPORT jint JNICALL JNI_FN(nativeWrite)(JNIEnv *env, jclass cls, jlong handle
     (void)cls;
     Engine *e = (Engine *)(intptr_t)handle;
     const uint8_t *base = (*env)->GetDirectBufferAddress(env, buffer);
-    if (!base || channels < 1 || channels > 8) return -1;
+    if (!base || channels != e->source_channels) return -1;
     base += offset;
     int bytes_per_sample = encoding == ENC_PCM_16 ? 2 : encoding == ENC_PCM_24 ? 3 : 4;
     int frame_bytes = bytes_per_sample * channels;
@@ -437,56 +443,36 @@ JNIEXPORT jint JNICALL JNI_FN(nativeWrite)(JNIEnv *env, jclass cls, jlong handle
     pthread_mutex_lock(&e->lock);
     uint64_t space = e->ring_frames - (e->written - e->read);
     if ((uint64_t)frames > space) frames = (int)space;
-    if (e->mapped) {
-        // Each of the DAC's channels from the channel the map puts there: as written, or silence
-        int ch = e->channels;
-        for (int i = 0; i < frames; i++) {
-            const uint8_t *frame = base + (size_t)i * frame_bytes;
-            int32_t *out = e->ring + (size_t)ch * ((e->written + i) % e->ring_frames);
-            for (int c = 0; c < ch; c++) {
-                int source = e->map[c];
-                if (source < 0 || source >= channels) {
-                    out[c] = 0;
-                } else if (encoding == ENC_PCM_FLOAT) {
+    int ch = e->channels;
+    for (int i = 0; i < frames; i++) {
+        const uint8_t *frame = base + (size_t)i * frame_bytes;
+        int32_t *out = e->ring + (size_t)ch * ((e->written + i) % e->ring_frames);
+        float in[MAX_SOURCE_CHANNELS];
+        if (e->any_mixed) {
+            for (int s = 0; s < channels; s++) {
+                if (encoding == ENC_PCM_FLOAT) memcpy(&in[s], frame + 4 * s, 4);
+                else in[s] = (float)sample_at(frame, encoding, s) / 2147483648.0f;
+            }
+        }
+        // Each of the DAC's channels: a written one as it is, a mix of them, or silence
+        for (int c = 0; c < ch; c++) {
+            int source = e->pass[c];
+            if (source >= 0) {
+                if (encoding == ENC_PCM_FLOAT) {
                     float f;
                     memcpy(&f, frame + 4 * source, 4);
                     out[c] = from_float(f, gain);
                 } else {
                     out[c] = scaled(sample_at(frame, encoding, source), gain);
                 }
-            }
-        }
-        e->written += frames;
-        pthread_mutex_unlock(&e->lock);
-        return frames * frame_bytes;
-    }
-    for (int i = 0; i < frames; i++) {
-        const uint8_t *frame = base + (size_t)i * frame_bytes;
-        int32_t l, r;
-        if (channels <= 2) {
-            if (encoding == ENC_PCM_FLOAT) {
-                float fl, fr;
-                memcpy(&fl, frame, 4);
-                if (channels == 2) memcpy(&fr, frame + 4, 4); else fr = fl;
-                l = from_float(fl, gain);
-                r = from_float(fr, gain);
+            } else if (source == MIXED) {
+                float v = 0;
+                for (int s = 0; s < channels; s++) v += e->mix[c][s] * in[s];
+                out[c] = from_float(e->limit ? soft_limit(v) : v, gain);
             } else {
-                l = scaled(sample_at(frame, encoding, 0), gain);
-                r = channels == 2 ? scaled(sample_at(frame, encoding, 1), gain) : l;
+                out[c] = 0;
             }
-        } else {
-            float in[8], fl, fr;
-            for (int c = 0; c < channels; c++) {
-                if (encoding == ENC_PCM_FLOAT) memcpy(&in[c], frame + 4 * c, 4);
-                else in[c] = (float)sample_at(frame, encoding, c) / 2147483648.0f;
-            }
-            downmix(in, channels, &fl, &fr);
-            l = from_float(fl, gain);
-            r = from_float(fr, gain);
         }
-        uint64_t at = (e->written + i) % e->ring_frames;
-        e->ring[2 * at] = l;
-        e->ring[2 * at + 1] = r;
     }
     e->written += frames;
     pthread_mutex_unlock(&e->lock);

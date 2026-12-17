@@ -524,6 +524,35 @@
     <string name="usb_direct_volume">USB DAC volume</string>
     <string name="usb_direct_volume_full">Full</string>
     <string name="usb_direct_volume_db">%1$d dB</string>
+    <string name="usb_direct_menu_on">On</string>
+    <string name="usb_direct_menu_off">Off until you leave the player: Android plays the audio</string>
+    <string name="usb_direct_downmix">USB DAC downmix</string>
+    <string name="usb_direct_downmix_summary">For audio with more channels than the DAC has speakers for: 7.1 and 6.1 go to a DAC with 5.1 speakers as 5.1, and otherwise the audio is mixed down to stereo with this formula (Jellyfin\'s)</string>
+    <string name="usb_direct_downmix_rfc_7845">RFC 7845</string>
+    <string name="usb_direct_downmix_itu">ITU</string>
+    <string name="usb_direct_downmix_dave750">Dave750</string>
+    <string name="usb_direct_downmix_night_mode">Night mode</string>
+    <string name="usb_direct_downmix_ac4">AC-4</string>
+    <string name="usb_direct_downmix_rfc_7845_subtitle">A little of each surround in the other side</string>
+    <string name="usb_direct_downmix_itu_subtitle">Centre and surrounds at -3 dB, LFE left out, scaled so nothing clips</string>
+    <string name="usb_direct_downmix_dave750_subtitle">Centre and LFE at -6 dB, fronts and surrounds at -3 dB</string>
+    <string name="usb_direct_downmix_night_mode_subtitle">Dialogue at full level, the rest at about -10 dB</string>
+    <string name="usb_direct_downmix_ac4_subtitle">Dolby\'s: centre and surrounds at -3 dB</string>
+    <!-- In the order of UsbDirectDownmix's numbers -->
+    <string-array name="usb_direct_downmix_options">
+        <item>@string/usb_direct_downmix_rfc_7845</item>
+        <item>@string/usb_direct_downmix_itu</item>
+        <item>@string/usb_direct_downmix_dave750</item>
+        <item>@string/usb_direct_downmix_night_mode</item>
+        <item>@string/usb_direct_downmix_ac4</item>
+    </string-array>
+    <string-array name="usb_direct_downmix_options_subtitles">
+        <item>@string/usb_direct_downmix_rfc_7845_subtitle</item>
+        <item>@string/usb_direct_downmix_itu_subtitle</item>
+        <item>@string/usb_direct_downmix_dave750_subtitle</item>
+        <item>@string/usb_direct_downmix_night_mode_subtitle</item>
+        <item>@string/usb_direct_downmix_ac4_subtitle</item>
+    </string-array>
 
     <string name="discover">Discover</string>
     <string name="request">Request</string>

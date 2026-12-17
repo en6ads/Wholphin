@@ -75,6 +75,9 @@ enum class PlaybackDialogType {
 
     /** Direct USB output's volume, while a DAC is held and its volume control is on. */
     USB_DAC_VOLUME,
+
+    /** Direct USB output on or off for this playback, at once (no dialog of its own). */
+    USB_DIRECT,
 }
 
 data class PlaybackSettings(
@@ -95,6 +98,8 @@ data class PlaybackSettings(
     val stereoDepthPx: Int? = null,
     /** The preferences, for the USB DAC volume, while a DAC is held and its volume control is on; else null */
     val usbDacVolume: AppPreferences? = null,
+    /** Direct USB output: on while a DAC is held, off once handed back from this menu; else null */
+    val usbDirect: Boolean? = null,
 )
 
 /**
@@ -209,6 +214,15 @@ fun PlaybackDialog(
                             ),
                         )
                     }
+                    settings.usbDirect?.let { on ->
+                        add(
+                            BottomDialogItem(
+                                data = PlaybackDialogType.USB_DIRECT,
+                                headline = stringResource(R.string.usb_direct),
+                                supporting = stringResource(if (on) R.string.usb_direct_menu_on else R.string.usb_direct_menu_off),
+                            ),
+                        )
+                    }
                     settings.usbDacVolume?.let { preferences ->
                         add(
                             BottomDialogItem(
@@ -250,6 +264,12 @@ fun PlaybackDialog(
                         PlaybackDialogType.STEREO_EYES -> {
                             settings.stereoEyes?.let {
                                 onPlaybackActionClick.invoke(PlaybackAction.FlipEyes(!it.flipped))
+                            }
+                        }
+
+                        PlaybackDialogType.USB_DIRECT -> {
+                            settings.usbDirect?.let {
+                                onPlaybackActionClick.invoke(PlaybackAction.SwitchUsbDirect(!it))
                             }
                         }
 
@@ -349,7 +369,7 @@ fun PlaybackDialog(
             }
         }
 
-        PlaybackDialogType.STEREO_EYES -> {}
+        PlaybackDialogType.STEREO_EYES, PlaybackDialogType.USB_DIRECT -> {}
 
         PlaybackDialogType.USB_DAC_VOLUME -> {
             settings.usbDacVolume?.let { preferences ->

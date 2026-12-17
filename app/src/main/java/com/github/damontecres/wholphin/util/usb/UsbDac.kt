@@ -11,21 +11,17 @@ import timber.log.Timber
 import kotlin.math.ceil
 
 /**
- * How a stream plays on a USB DAC: on [alternate], with [channelMap] (for each of the DAC's channels, the stream's
- * channel that plays on it, or -1 for silence: [UsbChannelMap]), or, when that is null, on a stereo setting as it is
- * (one or two channels) or mixed down to stereo.
+ * How a stream plays on a USB DAC: on [alternate], each of its channels by [mix] (one of the stream's channels as it
+ * is, a mix of them, or silence). [how]: how the stream's channels were laid out for it, for the log.
  */
 class UsbDacRoute(
     val alternate: UsbAudioAlternate,
-    val channelMap: IntArray?,
+    val mix: UsbMix,
+    private val how: String,
 ) {
     override fun toString() =
-        if (channelMap == null) {
-            "${alternate.channels} ch ${alternate.bitResolution}-bit (alt ${alternate.alternateSetting})"
-        } else {
-            "${alternate.channels} ch ${alternate.bitResolution}-bit (alt ${alternate.alternateSetting}, " +
-                "${UsbChannelMap.names(alternate.channelConfig)}), channels ${channelMap.joinToString(",")}"
-        }
+        "${alternate.channels} ch ${alternate.bitResolution}-bit (alt ${alternate.alternateSetting}" +
+            (if (alternate.channels > 2) ", ${UsbChannelMap.names(alternate.channelConfig)}" else "") + "), $how"
 }
 
 /**
@@ -62,14 +58,15 @@ class UsbDac private constructor(
         playbackTerminal()?.let { description.volumes[it] }?.let(::readVolumeRange)
     }
 
-    /** The sample rates the DAC plays stereo at, among the usual ones. */
-    val sampleRates: List<Int> by lazy { CANDIDATE_RATES.filter { routeFor(it, 2) != null } }
+    /** The sample rates the DAC plays stereo at, among the usual ones (stereo is not mixed down: any [UsbDownmix]). */
+    val sampleRates: List<Int> by lazy { CANDIDATE_RATES.filter { routeFor(it, 2, UsbDownmix.RFC_7845) != null } }
 
     /** How [channels] channels at [rate] play on the DAC ([route]); null when it cannot play the rate. */
     fun routeFor(
         rate: Int,
         channels: Int,
-    ): UsbDacRoute? = route(description.playback.filter { rateSupported(it, rate) && fits(it, rate) }, channels)
+        downmix: UsbDownmix,
+    ): UsbDacRoute? = route(description.playback.filter { rateSupported(it, rate) && fits(it, rate) }, channels, downmix)
 
     private fun rateSupported(
         alternate: UsbAudioAlternate,
@@ -128,7 +125,9 @@ class UsbDac private constructor(
                 rate,
                 alternate.subslotBytes,
                 alternate.channels,
-                route.channelMap,
+                route.mix.columns,
+                route.mix.weights,
+                route.mix.limit,
             )
         return handle.takeIf { it != 0L }
     }
@@ -295,28 +294,41 @@ class UsbDac private constructor(
         private val MOST_BITS = compareBy<UsbAudioAlternate>({ it.bitResolution }, { it.subslotBytes })
 
         /**
-         * How [channels] channels play on one of [playable], the settings that play the rate. One or two channels: on
-         * the stereo setting with the most bits, as they are. More: each on its own speaker ([UsbChannelMap]), on the
-         * setting with the most bits, then the fewest channels, that has a speaker for every one; without one, mixed
-         * down to stereo. One or two channels on a DAC without a stereo setting: mapped likewise.
+         * How [channels] channels play on one of [playable], the settings that play the rate: as they are where the DAC
+         * has a speaker for each ([UsbChannelMap]); else 7.1 and 6.1 folded to 5.1 where it has 5.1's; else mixed down
+         * to stereo by [downmix] ([UsbDownmixes]). One or two channels go to the stereo setting with the most bits, as
+         * they are (one channel on both); more, to the setting with the most bits, then the fewest channels, that has
+         * a speaker for each. A DAC without a stereo setting takes one or two channels likewise. Null when none fits.
          */
         fun route(
             playable: List<UsbAudioAlternate>,
             channels: Int,
+            downmix: UsbDownmix,
         ): UsbDacRoute? {
             val stereo = playable.filter { it.channels == 2 }.maxWithOrNull(MOST_BITS)
-            if (channels <= 2 && stereo != null) return UsbDacRoute(stereo, null)
-            val mapped =
-                playable
-                    .filter { it.channels > 2 && it.channels <= MAX_DAC_CHANNELS }
-                    .mapNotNull { alt -> UsbChannelMap.map(channels, alt.channels, alt.channelConfig)?.let { alt to it } }
+            val multichannel = playable.filter { it.channels in 3..MAX_DAC_CHANNELS }
+            val ways =
+                listOf(
+                    UsbDownmixes.asTheyAre(channels) to "as they are",
+                    UsbDownmixes.foldTo51(channels) to "folded to 5.1",
+                    UsbDownmixes.toStereo(downmix, channels) to "mixed to stereo by ${downmix.label}",
+                )
+            for ((mix, how) in ways) {
+                if (mix == null) continue
+                if (mix.rows <= 2 && stereo != null) {
+                    // In order, whatever positions the setting gives
+                    return UsbDacRoute(stereo, mix.onto(checkNotNull(UsbChannelMap.map(mix.rows, 2, 0))), how)
+                }
+                multichannel
+                    .mapNotNull { alt -> UsbChannelMap.map(mix.rows, alt.channels, alt.channelConfig)?.let { alt to it } }
                     .sortedWith(
                         compareByDescending<Pair<UsbAudioAlternate, IntArray>> { it.first.bitResolution }
                             .thenByDescending { it.first.subslotBytes }
                             .thenBy { it.first.channels },
                     ).firstOrNull()
-            if (mapped != null) return UsbDacRoute(mapped.first, mapped.second)
-            return stereo?.let { UsbDacRoute(it, null) }
+                    ?.let { (alt, map) -> return UsbDacRoute(alt, mix.onto(map), "$how, channels ${map.joinToString(",")}") }
+            }
+            return null
         }
 
         /** Whether [device] has an audio interface that plays (an isochronous OUT endpoint on an audio streaming one). */

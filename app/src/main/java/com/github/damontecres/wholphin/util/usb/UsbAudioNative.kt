@@ -26,9 +26,10 @@ object UsbAudioNative {
     external fun nativeSpeed(fd: Int): Int
 
     /**
-     * Starts streaming silence to [endpoint], [dacChannels] channels a frame; 0 when it could not start. [channelMap]
-     * gives, for each of those, the written PCM's channel that plays on it (-1: silence); null on a stereo setting,
-     * which takes one or two channels as they are and mixes more down to stereo.
+     * Starts streaming silence to [endpoint], [dacChannels] channels a frame; 0 when it could not start. The PCM
+     * written then has [sourceChannels] channels (1 to 8); [mix] gives each of the DAC's channels from them, row by row
+     * ([UsbMix]): a row with a single weight of 1 passes that channel on as it is (bit for bit at full volume), one of
+     * zeros is silence, others mix. [limit]: a mix can pass full scale, so mixed channels are softly limited.
      */
     @Suppress("LongParameterList")
     @JvmStatic
@@ -44,7 +45,9 @@ object UsbAudioNative {
         sampleRate: Int,
         subslotBytes: Int,
         dacChannels: Int,
-        channelMap: IntArray?,
+        sourceChannels: Int,
+        mix: FloatArray,
+        limit: Boolean,
     ): Long
 
     /** Queues what fits of [size] bytes of PCM in media3's [encoding]; returns the bytes taken, or -1. */

@@ -1527,6 +1527,11 @@ class PlaybackViewModel
             }
         }
 
+        /** Direct USB turned off or on in the player's menu: the USB DAC handed back to Android, or taken again. */
+        fun switchUsbDirect(on: Boolean) {
+            viewModelScope.launch(ExceptionHandler()) { playerFactory.switchUsbDac(on) }
+        }
+
         /** The 3D UI depth chosen in the playback menu: applied to the running session and kept as the setting. */
         fun setMvcUiDepth(px: Int) {
             Mvc3d.setUiDepth(px)

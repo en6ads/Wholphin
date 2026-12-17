@@ -246,6 +246,15 @@ enum HdrOverrideMode{
   HDR_OVERRIDE_DISABLE = 2;
 }
 
+// Direct USB output: the formula that mixes audio down to stereo for a DAC with fewer speakers (Jellyfin's)
+enum UsbDirectDownmix {
+  USB_DOWNMIX_RFC_7845 = 0;
+  USB_DOWNMIX_ITU = 1;
+  USB_DOWNMIX_DAVE750 = 2;
+  USB_DOWNMIX_NIGHT_MODE = 3;
+  USB_DOWNMIX_AC4 = 4;
+}
+
 message ExperimentalPreferences {
   bool enabled = 1;
   bool video_tunneling_enabled = 2;
@@ -267,6 +276,8 @@ message ExperimentalPreferences {
   // Cube 3 TrueHD passthrough: the app packs MAT (Kodi's packer) and sends IEC 61937, instead of raw TrueHD for
   // Fire OS's Dolby encoder to pack. Off by default
   bool truehd_mat_packing = 14;
+  // Direct USB output's downmix, for audio with more channels than the DAC has speakers for. RFC 7845 by default
+  UsbDirectDownmix usb_direct_downmix = 15;
 }
 
 message AppPreferences {

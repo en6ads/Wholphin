@@ -133,6 +133,11 @@ sealed interface PlaybackAction {
         val flipped: Boolean,
     ) : PlaybackAction
 
+    /** Direct USB output turned on or off for this playback, in the player's menu */
+    data class SwitchUsbDirect(
+        val on: Boolean,
+    ) : PlaybackAction
+
     /** The UI depth of 3D sessions, px per eye */
     data class StereoDepth(
         val px: Int,

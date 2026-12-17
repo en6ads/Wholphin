@@ -93,14 +93,22 @@ Stereo plays on the DAC's stereo setting. Surround (5.1, 7.1 and the other
 layouts the player decodes) plays on a multichannel setting when the DAC has one
 with a speaker for every channel, each channel on the speaker of its position
 (`util/usb/UsbChannelMap.kt`; 5.1's surround pair on a 7.1 DAC's side
-speakers); otherwise it is mixed down to stereo. The DAC keeps its own volume
+speakers). A DAC with fewer speakers gets the audio folded down: 7.1 and 6.1 to
+5.1 on a DAC with 5.1 speakers, otherwise to stereo by the experimental USB DAC
+downmix setting's formula, one of Jellyfin's (RFC 7845 by default; ITU, Dave750,
+Night mode, AC-4: `util/usb/UsbDownmix.kt`). A mix whose weights can sum past
+full scale is softly limited above 0.9 of full scale. The DAC keeps its own volume
 and mute: Wholphin reads them, for the log, and never sets them. Android's
 volume and the remote's volume keys do not reach the DAC then: the volume is set
 on the DAC, or on what it feeds. For a DAC without a volume control of its own,
 the experimental USB DAC volume control (off by default) adds a volume to the
 player's menu while the DAC is held: a digital gain from full down to −60 dB,
 kept between videos, with the player's volume (its ducking included) applied on
-top. Off, no gain is applied at all. The music player is built the first time
+top. Off, no gain is applied at all. While a DAC is held, the player's menu also
+has a Direct USB output entry: turned off, the player pauses, hands the DAC back
+to Android, waits (up to 5 s) for Android to list it as an output again, and
+plays on through Android's audio, until the entry is turned on again or the
+player closes. The music player is built the first time
 music plays: the switch turned on after that applies to music from the app's
 next start.
 

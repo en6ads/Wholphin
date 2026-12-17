@@ -41,6 +41,7 @@ import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.AssPlaybackMode
 import com.github.damontecres.wholphin.preferences.MediaExtensionStatus
 import com.github.damontecres.wholphin.preferences.PlayerBackend
+import com.github.damontecres.wholphin.preferences.UsbDirectDownmix
 import com.github.damontecres.wholphin.preferences.get
 import com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient
 import com.github.damontecres.wholphin.util.BitstreamFilter
@@ -67,6 +68,7 @@ import com.github.damontecres.wholphin.util.usb.UsbAudioNative
 import com.github.damontecres.wholphin.util.usb.UsbDirect
 import com.github.damontecres.wholphin.util.usb.UsbDirectOutputProvider
 import com.github.damontecres.wholphin.util.usb.UsbDirectVolume
+import com.github.damontecres.wholphin.util.usb.UsbDownmix
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -100,7 +102,7 @@ class PlayerFactory
             private set
 
         /** Whether the player played when a USB DAC was plugged in, to play on once it is taken. */
-        private var playingWhenDacPluggedIn = false
+        private var playingWhenDacSwitched = false
 
         /** The music player ([createAudioPlayer]), and whether it was built for direct USB output. */
         private var audioPlayer: Player? = null
@@ -112,17 +114,24 @@ class PlayerFactory
         init {
             // The USB DAC unplugged while it played: pause, rather than go on from the TV
             usbDirect.onLost = { dacPlayer()?.pause() }
-            // A DAC plugged in while the player plays: paused while it is taken (Android asks for permission). Android's
-            // audio output then fails at its next write and the next one plays to the DAC (UsbDirectOutputProvider).
-            usbDirect.onPluggedIn = {
-                playingWhenDacPluggedIn = dacPlayer()?.playWhenReady == true
+            // A DAC plugged in while the player plays, or the player's Direct USB entry turned on or off: paused while
+            // the DAC is taken (Android asks for permission) or handed back. The output in use then fails at its next
+            // write and the next one plays to the DAC, or to Android's audio (UsbDirectOutputProvider).
+            usbDirect.onSwitching = {
+                playingWhenDacSwitched = dacPlayer()?.playWhenReady == true
                 dacPlayer()?.pause()
             }
-            usbDirect.onTaken = { if (playingWhenDacPluggedIn) dacPlayer()?.play() }
+            usbDirect.onSwitched = { if (playingWhenDacSwitched) dacPlayer()?.play() }
         }
 
         /** Playback ended: a USB DAC held for direct output goes back to Android. */
         fun releaseUsbDac() = usbDirect.close()
+
+        /**
+         * The player's Direct USB entry: off, the USB DAC goes back to Android while the video plays on through Android's
+         * audio; on again, it is taken back. For this playback only: the next player takes the DAC as its setting says.
+         */
+        suspend fun switchUsbDac(on: Boolean) = if (on) usbDirect.takeBack() else usbDirect.handBack()
 
         /** Direct USB output's switch, in a build with the native USB library. */
         fun usbDirectOn(appPreferences: AppPreferences): Boolean =
@@ -130,12 +139,13 @@ class PlayerFactory
 
         /**
          * Takes the USB DAC for a player built for direct USB output: one plugged in, now or while it plays, is taken
-         * from Android for it (UsbDirect). Sets its volume control too.
+         * from Android for it (UsbDirect). Sets its downmix and volume control too.
          */
         private suspend fun takeUsbDac(
             appPreferences: AppPreferences,
             usbDirectOn: Boolean,
         ) {
+            usbDirect.downmix = usbDownmix(appPreferences.experimentalPreferences.usbDirectDownmix)
             usbDirect.take(usbDirectOn)
             // Its volume control, off by default: the audio then goes to the DAC as decoded
             UsbDirectVolume.configure(
@@ -644,4 +654,14 @@ private fun ffmpegDecodes(mimeType: String): Boolean =
     } catch (e: LinkageError) {
         Timber.w(e, "FFmpeg extension: its library did not load")
         false
+    }
+
+/** Direct USB output's Downmix setting as UsbDirect takes it: RFC 7845 for the default and for a value it does not know. */
+private fun usbDownmix(setting: UsbDirectDownmix): UsbDownmix =
+    when (setting) {
+        UsbDirectDownmix.USB_DOWNMIX_ITU -> UsbDownmix.ITU
+        UsbDirectDownmix.USB_DOWNMIX_DAVE750 -> UsbDownmix.DAVE750
+        UsbDirectDownmix.USB_DOWNMIX_NIGHT_MODE -> UsbDownmix.NIGHT_MODE
+        UsbDirectDownmix.USB_DOWNMIX_AC4 -> UsbDownmix.AC4
+        UsbDirectDownmix.USB_DOWNMIX_RFC_7845, UsbDirectDownmix.UNRECOGNIZED -> UsbDownmix.RFC_7845
     }

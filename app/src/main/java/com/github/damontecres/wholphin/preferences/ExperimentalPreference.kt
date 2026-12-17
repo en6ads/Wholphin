@@ -175,6 +175,25 @@ object ExperimentalPreference {
             summary = R.string.usb_direct_volume_control_summary,
         )
 
+    /**
+     * How Direct USB output mixes down audio with more channels than the DAC has speakers for (UsbDownmixes): RFC 7845
+     * by default. Listed under Direct USB output's switch, while it is on.
+     */
+    val DirectUsbDownmix =
+        AppChoicePreference<AppPreferences, UsbDirectDownmix>(
+            title = R.string.usb_direct_downmix,
+            defaultValue = UsbDirectDownmix.USB_DOWNMIX_RFC_7845,
+            displayValues = R.array.usb_direct_downmix_options,
+            subtitles = R.array.usb_direct_downmix_options_subtitles,
+            indexToValue = { UsbDirectDownmix.forNumber(it) ?: UsbDirectDownmix.USB_DOWNMIX_RFC_7845 },
+            valueToIndex = { if (it != UsbDirectDownmix.UNRECOGNIZED) it.number else 0 },
+            getter = { it.experimentalPreferences.usbDirectDownmix },
+            setter = { prefs, value ->
+                prefs.updateExperimentalPreferences { usbDirectDownmix = value }
+            },
+            summary = R.string.usb_direct_downmix_summary,
+        )
+
     /** That volume, in the player's menu while a DAC is held: dB down from full. */
     val DirectUsbVolume =
         AppSliderPreference<AppPreferences>(
@@ -212,13 +231,14 @@ val experimentalPreferences =
                         // Last, so that its own setting follows it
                         if (UsbAudioNative.isAvailable) add(ExperimentalPreference.DirectUsbOutput)
                     },
-                // Shown after those: Direct USB output's own setting, set in under it (experimentalSubSettings),
+                // Shown after those: Direct USB output's own settings, set in under it (experimentalSubSettings),
                 // only while it is on
                 conditionalPreferences =
                     buildList {
                         if (UsbAudioNative.isAvailable) {
-                            val volumeControl = listOf(ExperimentalPreference.DirectUsbVolumeControl)
-                            add(ConditionalPreferences(::usbDirectOn, volumeControl))
+                            val usbDirect =
+                                listOf(ExperimentalPreference.DirectUsbVolumeControl, ExperimentalPreference.DirectUsbDownmix)
+                            add(ConditionalPreferences(::usbDirectOn, usbDirect))
                         }
                     },
             ),
@@ -227,7 +247,7 @@ val experimentalPreferences =
 
 /** Settings set in under the switch they belong to: Direct USB output's. */
 val experimentalSubSettings: Set<AppPreference<AppPreferences, out Any?>> =
-    setOf(ExperimentalPreference.DirectUsbVolumeControl)
+    setOf(ExperimentalPreference.DirectUsbVolumeControl, ExperimentalPreference.DirectUsbDownmix)
 
 private fun usbDirectOn(prefs: AppPreferences) = prefs.experimentalPreferences.usbDirect
 

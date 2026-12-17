@@ -341,6 +341,10 @@ fun PlaybackPageContent(
                 Mvc3d.setFlipped(it.flipped)
             }
 
+            is PlaybackAction.SwitchUsbDirect -> {
+                viewModel.switchUsbDirect(it.on)
+            }
+
             is PlaybackAction.StereoDepth -> {
                 viewModel.setMvcUiDepth(it.px)
             }
@@ -362,6 +366,7 @@ fun PlaybackPageContent(
     // Direct USB output's volume in the menu: while a DAC is held and its volume control is on
     val appPreferences by viewModel.appPreferences.collectAsState(initial = null)
     val usbDacHeld by UsbDirect.held.collectAsState()
+    val usbDacHandedBack by UsbDirect.handedBack.collectAsState()
     val usbDacVolumeDb by UsbDirectVolume.db.collectAsState()
     Box(
         modifier
@@ -830,6 +835,7 @@ fun PlaybackPageContent(
                     stereoEyes = stereoEyes,
                     stereoDepthPx = stereoUi?.depthPx?.toInt(),
                     usbDacVolume = if (usbDacHeld && usbDacVolumeDb != null) appPreferences else null,
+                    usbDirect = if (usbDacHeld || usbDacHandedBack) usbDacHeld else null,
                 ),
             onDismissRequest = {
                 playbackDialog =

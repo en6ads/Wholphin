@@ -3,6 +3,7 @@
 
 package com.github.damontecres.wholphin.util.usb
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -10,9 +11,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
@@ -28,6 +33,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
@@ -43,8 +50,9 @@ import javax.inject.Singleton
  * Android then no longer sees the DAC (its other sounds play on HDMI), and Android's volume does not apply. The DAC
  * keeps its own volume and mute, never set here. The audio reaches it as decoded, 16-bit and 24-bit bit-perfect, unless
  * the USB DAC volume control ([UsbDirectVolume]) is on and turned down. Bluetooth and the rest keep Android's audio.
- * The DAC goes back to Android when the player closes. A DAC plugged in while the player is open, the first time or
- * again, is taken for it and the player's audio moves to it; unplugged, the player pauses.
+ * The DAC goes back to Android when the player closes, or when the player's Direct USB entry is turned off ([handBack]).
+ * A DAC plugged in while the player is open, the first time or again, is taken for it and the player's audio moves to
+ * it; unplugged, the player pauses.
  */
 @Singleton
 class UsbDirect
@@ -67,11 +75,17 @@ class UsbDirect
         /** Called on the main thread when the DAC was unplugged while it played. */
         var onLost: (() -> Unit)? = null
 
-        /** Called on the main thread when a DAC is plugged in while the player is open, before it is taken for it. */
-        var onPluggedIn: (() -> Unit)? = null
+        /**
+         * Called on the main thread before the DAC is taken or handed back while the player is open (a DAC plugged in;
+         * the player's Direct USB entry): the player pauses meanwhile.
+         */
+        var onSwitching: (() -> Unit)? = null
 
-        /** Called on the main thread once that is done: whether it was taken (if not, Android's audio plays to it). */
-        var onTaken: ((Boolean) -> Unit)? = null
+        /** Called on the main thread once that is done: whether the DAC is held (if not, Android's audio plays). */
+        var onSwitched: ((Boolean) -> Unit)? = null
+
+        /** One switch at a time from the player's menu. */
+        private val switchLock = Mutex()
 
         /** Counts [close]s: a DAC still being taken when the player closed is handed back. */
         private var closes = 0
@@ -87,6 +101,7 @@ class UsbDirect
          */
         suspend fun take(enabled: Boolean): UsbDac? =
             withContext(Dispatchers.Main) {
+                handedBackState.value = false
                 if (!enabled || !UsbAudioNative.isAvailable) {
                     close()
                     return@withContext null
@@ -122,8 +137,83 @@ class UsbDirect
         /** The player closed: the DAC goes back to Android, and one plugged in later is left to it. */
         fun close() {
             closes++
+            handedBackState.value = false
             stopWatchingForPlugIn()
             release()
+        }
+
+        /**
+         * The player's Direct USB entry turned off: the DAC goes back to Android while the player stays open, until
+         * [takeBack] or the player closes. The player pauses, the direct stream stops, the DAC is released, and the
+         * player plays on through Android's audio once Android lists a USB audio output again (at most
+         * [ANDROID_OUTPUT_WAIT_MS] later), so that nothing plays on HDMI meanwhile.
+         */
+        suspend fun handBack() =
+            switchLock.withLock {
+                withContext(Dispatchers.Main) {
+                    val held = dac ?: return@withContext
+                    onSwitching?.invoke()
+                    // Stopped before the DAC is released: a stream still running would claim its interface again
+                    output?.detach()
+                    close()
+                    handedBackState.value = true
+                    val closesBefore = closes
+                    val started = SystemClock.elapsedRealtime()
+                    val listed = awaitAndroidUsbOutput()
+                    // The player closed meanwhile: nothing to play on
+                    if (closes != closesBefore) return@withContext
+                    Timber.i(
+                        "USB DAC: handed %s back from the player's menu; Android %s after %d ms",
+                        held.name,
+                        if (listed) "lists a USB output" else "lists no USB output",
+                        SystemClock.elapsedRealtime() - started,
+                    )
+                    onSwitched?.invoke(false)
+                }
+            }
+
+        /** The player's Direct USB entry turned on again: the DAC is taken back, as one plugged in while it plays. */
+        suspend fun takeBack() =
+            switchLock.withLock {
+                withContext(Dispatchers.Main) {
+                    if (!handedBackState.value) return@withContext
+                    onSwitching?.invoke()
+                    val closesBefore = closes
+                    val taken = takeAttached()
+                    // The player closed meanwhile (Android may have asked for permission): the DAC goes back
+                    if (closes != closesBefore) return@withContext release()
+                    // Off no longer: the entry shows on once held, and goes while no DAC is (one plugged in is taken)
+                    handedBackState.value = false
+                    if (taken == null) {
+                        Timber.i("USB DAC: turned back on in the player's menu; no DAC to take, playing through Android")
+                        watchForPlugIn()
+                    } else {
+                        Timber.i("USB DAC: took %s back from the player's menu", taken.name)
+                        stopWatchingForPlugIn()
+                    }
+                    onSwitched?.invoke(taken != null)
+                }
+            }
+
+        /** Whether Android lists a USB audio output, waiting for one at most [ANDROID_OUTPUT_WAIT_MS]. */
+        private suspend fun awaitAndroidUsbOutput(): Boolean {
+            val audioManager = context.getSystemService(AudioManager::class.java) ?: return false
+            val listed = CompletableDeferred<Unit>()
+            val callback =
+                object : AudioDeviceCallback() {
+                    // Also called at once with the outputs there are
+                    override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                        if (audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in USB_OUTPUTS }) {
+                            listed.complete(Unit)
+                        }
+                    }
+                }
+            audioManager.registerAudioDeviceCallback(callback, mainHandler)
+            return try {
+                withTimeoutOrNull(ANDROID_OUTPUT_WAIT_MS) { listed.await() } != null
+            } finally {
+                audioManager.unregisterAudioDeviceCallback(callback)
+            }
         }
 
         /** Hands the DAC back to Android. */
@@ -139,8 +229,14 @@ class UsbDirect
         }
 
         /**
+         * How audio with more channels than the DAC has speakers for is mixed down to stereo (Direct USB output's
+         * Downmix, set as the DAC is taken).
+         */
+        var downmix: UsbDownmix = UsbDownmix.RFC_7845
+
+        /**
          * Whether the DAC held plays PCM in [encoding] at [rate] with [channels]: each on a speaker of its own where
-         * the DAC has the speakers, else mixed to stereo ([UsbDac.route]).
+         * the DAC has the speakers, else folded to 5.1 or mixed down to stereo ([UsbDac.route]).
          */
         fun plays(
             encoding: Int,
@@ -148,7 +244,7 @@ class UsbDirect
             channels: Int,
         ): Boolean {
             val held = dac ?: return false
-            return encoding in PCM_ENCODINGS && channels in 1..MAX_CHANNELS && held.routeFor(rate, channels) != null
+            return encoding in PCM_ENCODINGS && channels in 1..MAX_CHANNELS && held.routeFor(rate, channels, downmix) != null
         }
 
         fun openOutput(
@@ -156,16 +252,15 @@ class UsbDirect
             channels: Int,
         ): UsbDirectAudioOutput? {
             val held = dac ?: return null
-            val route = held.routeFor(config.sampleRate, channels) ?: return null
+            val route = held.routeFor(config.sampleRate, channels, downmix) ?: return null
             val handle = held.start(route, config.sampleRate) ?: return null
             Timber.i(
-                "USB DAC: playing %d ch %s at %d Hz to %s as %s%s",
+                "USB DAC: playing %d ch %s at %d Hz to %s as %s",
                 channels,
                 encodingName(config.encoding),
                 config.sampleRate,
                 held.name,
                 route,
-                if (route.channelMap == null && channels > 2) ", mixed to stereo" else "",
             )
             return UsbDirectAudioOutput(handle, config, channels) { released ->
                 if (output === released) output = null
@@ -252,14 +347,14 @@ class UsbDirect
                         if (device == null || !UsbDac.isDac(device) || dac != null) return
                         Timber.i("USB DAC: %s plugged in", device.productName)
                         stopWatchingForPlugIn()
-                        onPluggedIn?.invoke()
+                        onSwitching?.invoke()
                         val closesBefore = closes
                         // Android asks for permission again each time a device is plugged in
                         mainScope.launch {
                             val taken = takeAttached()
                             if (closes != closesBefore) return@launch release()
                             if (taken == null) watchForPlugIn()
-                            onTaken?.invoke(taken != null)
+                            onSwitched?.invoke(taken != null)
                         }
                     }
                 }
@@ -322,7 +417,22 @@ class UsbDirect
                 }
 
             private const val MAX_CHANNELS = 8
+            private val handedBackState = MutableStateFlow(false)
+
+            /**
+             * Whether the DAC was handed back to Android from the player's menu ([handBack]): its Direct USB entry shows
+             * off then, until it is turned on again or the player closes.
+             */
+            val handedBack: StateFlow<Boolean> = handedBackState.asStateFlow()
+
             private const val LOSS_POLL_MS = 500L
+
+            /** How long a hand-back waits for Android to list the DAC as an output again. */
+            private const val ANDROID_OUTPUT_WAIT_MS = 5_000L
+
+            // TYPE_USB_HEADSET is API 26, an int: Android before that never reports it
+            @SuppressLint("InlinedApi")
+            private val USB_OUTPUTS = setOf(AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET)
             private const val PERMISSION_TIMEOUT_MS = 60_000L
             private val PCM_ENCODINGS =
                 setOf(
