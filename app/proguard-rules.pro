@@ -23,5 +23,10 @@
   private final float outlineWidth;
 }
 
+# The player asks the FFmpeg extension, by name, whether it decodes FLAC (ffmpegDecodes): a build may have no extension
+-keep class androidx.media3.decoder.ffmpeg.FfmpegLibrary {
+  public static boolean supportsFormat(java.lang.String);
+}
+
 # Keep external/native functions
 -keep class com.suyashbelekar.exoplayerhdrutils.libdovi.LibDovi { *; }

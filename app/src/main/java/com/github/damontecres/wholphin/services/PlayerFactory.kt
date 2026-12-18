@@ -9,6 +9,7 @@ import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.ExperimentalApi
@@ -19,6 +20,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -53,6 +55,7 @@ import com.github.damontecres.wholphin.util.FireTvFelAnalyticsListener
 import com.github.damontecres.wholphin.util.FireTvFelCodecAdapterFactory
 import com.github.damontecres.wholphin.util.HdmiReconnectAudioSink
 import com.github.damontecres.wholphin.util.Hdr10PlusMaskingFilter
+import com.github.damontecres.wholphin.util.LosslessFlacCodecSelector
 import com.github.damontecres.wholphin.util.Mvc3d
 import com.github.damontecres.wholphin.util.Mvc3dCodecAdapterFactory
 import com.github.damontecres.wholphin.util.Mvc3dExtractorsFactory
@@ -61,6 +64,7 @@ import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.TrueHdIecOutputProvider
 import com.github.damontecres.wholphin.util.TrueHdIecTrackFormat
 import com.github.damontecres.wholphin.util.WholphinDispatchers
+import com.github.damontecres.wholphin.util.ffmpegDecodes
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -376,6 +380,33 @@ class WholphinRenderersFactory(
             }
             delegate.createAdapter(config)
         }
+    }
+
+    @Suppress("LongParameterList") // Defined by DefaultRenderersFactory
+    override fun buildAudioRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        audioSink: AudioSink,
+        eventHandler: Handler,
+        eventListener: AudioRendererEventListener,
+        out: ArrayList<Renderer>,
+    ) {
+        // Only when the FFmpeg extension is in the build and turned on: else Android's decoder, as before
+        val flacByFfmpeg =
+            Build.MODEL == "AFTGAZL" && extensionRendererMode != EXTENSION_RENDERER_MODE_OFF &&
+                ffmpegDecodes(MimeTypes.AUDIO_FLAC)
+        super.buildAudioRenderers(
+            context,
+            extensionRendererMode,
+            if (flacByFfmpeg) LosslessFlacCodecSelector(mediaCodecSelector) else mediaCodecSelector,
+            enableDecoderFallback,
+            audioSink,
+            eventHandler,
+            eventListener,
+            out,
+        )
     }
 
     override fun buildAudioSink(
