@@ -48,6 +48,7 @@ import com.github.damontecres.wholphin.util.CubeAudioTrackBufferSizeProvider
 import com.github.damontecres.wholphin.util.DolbyVisionProfile7Conversion
 import com.github.damontecres.wholphin.util.DolbyVisionProfile7ExtractorsFactory
 import com.github.damontecres.wholphin.util.DolbyVisionProfile7Filter
+import com.github.damontecres.wholphin.util.DtsHdFrameCountAudioSink
 import com.github.damontecres.wholphin.util.FireTvFel
 import com.github.damontecres.wholphin.util.FireTvFelAnalyticsListener
 import com.github.damontecres.wholphin.util.FireTvFelCodecAdapterFactory
@@ -404,7 +405,8 @@ class WholphinRenderersFactory(
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                 .setAudioOutputProvider(cubeOutputProvider)
                 .build()
-        return HdmiReconnectAudioSink(sink, context, cubeOutputProvider)
+        // DTS-HD at 96/192 kHz: Media3 counts its frames at the core's 48 kHz
+        return HdmiReconnectAudioSink(DtsHdFrameCountAudioSink(sink), context, cubeOutputProvider)
     }
 
     @OptIn(ExperimentalApi::class)
