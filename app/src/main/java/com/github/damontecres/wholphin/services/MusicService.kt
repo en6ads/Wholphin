@@ -29,7 +29,7 @@ import com.github.damontecres.wholphin.util.PlaybackItemState
 import com.github.damontecres.wholphin.util.TrackActivityPlaybackListener
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.profile.Codec
-import com.github.damontecres.wholphin.util.profile.supportedAudioCodecs
+import com.github.damontecres.wholphin.util.profile.MusicStreamProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -83,8 +83,6 @@ class MusicService
         private val _state = MutableStateFlow(MusicServiceState.EMPTY)
         val state: StateFlow<MusicServiceState> = _state
 
-        private val audioFormats by lazy { listOf(*supportedAudioCodecs) }
-
         val player: Player by lazy {
             val disableAudioOffload =
                 runBlocking {
@@ -106,11 +104,24 @@ class MusicService
         private var activityTracker: TrackActivityPlaybackListener? = null
         private var websocketJob: Job? = null
 
-        private suspend fun preferAc3Surround() =
-            userPreferencesService
-                .getCurrent()
-                .appPreferences.experimentalPreferences
-                .enabled { preferAc3Surround }
+        /** The settings a song's request to the server depends on */
+        private data class MusicRequest(
+            val preferAc3Surround: Boolean,
+            val directPlayContainers: List<String>,
+            val maxAudioChannels: Int?,
+            val maxStreamingBitrate: Int,
+        )
+
+        private suspend fun musicRequest(): MusicRequest {
+            val appPreferences = userPreferencesService.getCurrent().appPreferences
+            val overrides = appPreferences.playbackPreferences.overrides
+            return MusicRequest(
+                preferAc3Surround = appPreferences.experimentalPreferences.enabled { preferAc3Surround },
+                directPlayContainers = MusicStreamProfile.directPlayContainers(ac3Supported = overrides.ac3Supported),
+                maxAudioChannels = MusicStreamProfile.maxAudioChannels(downmixStereo = overrides.downmixStereo),
+                maxStreamingBitrate = MusicStreamProfile.maxStreamingBitrate(appPreferences.playbackPreferences.maxBitrate),
+            )
+        }
 
         /**
          * Start music playback
@@ -219,11 +230,11 @@ class MusicService
             shuffled: Boolean,
         ) {
             Timber.d("setQueue: %s items, shuffled=%s", items.size, shuffled)
-            val preferAc3Surround = preferAc3Surround()
+            val request = musicRequest()
             val mediaItems =
                 items
                     .filter { it.type == BaseItemKind.AUDIO }
-                    .map { convert(it, preferAc3Surround) }
+                    .map { convert(it, request) }
             withContext(WholphinDispatchers.Main) {
                 player.setMediaItems(mediaItems)
                 player.shuffleModeEnabled = shuffled
@@ -240,8 +251,7 @@ class MusicService
             index: Int? = null,
         ) {
             if (item.type == BaseItemKind.AUDIO) {
-                val preferAc3Surround = preferAc3Surround()
-                val mediaItem = convert(item, preferAc3Surround)
+                val mediaItem = convert(item, musicRequest())
                 withContext(WholphinDispatchers.Main) {
                     if (index != null) {
                         player.addMediaItem(index, mediaItem)
@@ -268,7 +278,7 @@ class MusicService
             list: BlockingList<BaseItem?>,
             startIndex: Int,
         ) = loading {
-            val preferAc3Surround = preferAc3Surround()
+            val request = musicRequest()
             var remaining = startIndex
             list.indices
                 .chunked(25)
@@ -279,7 +289,7 @@ class MusicService
                                 list
                                     .getBlocking(it)
                                     ?.takeIf { it.type == BaseItemKind.AUDIO }
-                                    ?.let { convert(it, preferAc3Surround) }
+                                    ?.let { convert(it, request) }
                             } else {
                                 Timber.v("Skipping $remaining")
                                 remaining--
@@ -297,18 +307,21 @@ class MusicService
          */
         private fun convert(
             audio: BaseItem,
-            preferAc3Surround: Boolean,
+            request: MusicRequest,
         ): MediaItem {
+            val firstSource = audio.data.mediaSources?.firstOrNull()
+            val sourceStreams = firstSource?.mediaStreams
+            val audioStreams =
+                (sourceStreams ?: audio.data.mediaStreams)
+                    .orEmpty()
+                    .filter { it.type == MediaStreamType.AUDIO }
             val needsAc3Transcode =
-                preferAc3Surround &&
-                    audio.data.mediaSources
-                        ?.firstOrNull()
-                        ?.mediaStreams
-                        ?.any { stream ->
-                            stream.type == MediaStreamType.AUDIO &&
-                                stream.channels.gt(2) &&
-                                stream.codec != Codec.Audio.AC3
-                        } == true
+                request.preferAc3Surround &&
+                    audioStreams.any { stream ->
+                        stream.channels.gt(2) && stream.codec != Codec.Audio.AC3
+                    }
+            val needsDownmix =
+                audioStreams.any { MusicStreamProfile.exceedsChannelLimit(request.maxAudioChannels, it.channels) }
             val url =
                 if (needsAc3Transcode) {
                     api.audioApi.getUniversalAudioStreamUrl(
@@ -322,7 +335,17 @@ class MusicService
                 } else {
                     api.audioApi.getUniversalAudioStreamUrl(
                         itemId = audio.id,
-                        container = audioFormats,
+                        container =
+                            if (needsDownmix) {
+                                listOf(MusicStreamProfile.TRANSCODING_CONTAINER)
+                            } else {
+                                request.directPlayContainers
+                            },
+                        maxAudioChannels = request.maxAudioChannels,
+                        transcodingAudioChannels = request.maxAudioChannels,
+                        maxStreamingBitrate = request.maxStreamingBitrate,
+                        transcodingContainer = MusicStreamProfile.TRANSCODING_CONTAINER,
+                        audioCodec = MusicStreamProfile.TRANSCODING_CODEC,
                     )
                 }
             Timber.i("url=%s", url)
@@ -406,7 +429,7 @@ class MusicService
          * Play this item next after the current, ie add the item as the next index in the queue
          */
         suspend fun playNext(song: BaseItem) {
-            val mediaItem = convert(song, preferAc3Surround())
+            val mediaItem = convert(song, musicRequest())
             onMain {
                 player.addMediaItem(state.value.currentIndex + 1, mediaItem)
                 if (player.mediaItemCount == 1) {

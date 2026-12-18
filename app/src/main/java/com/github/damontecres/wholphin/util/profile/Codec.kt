@@ -52,6 +52,8 @@ object Codec {
         const val PCM_S16LE = "pcm_s16le"
         const val PCM_S20LE = "pcm_s20le"
         const val PCM_S24LE = "pcm_s24le"
+        const val PCM_S32LE = "pcm_s32le"
+        const val PCM_F32LE = "pcm_f32le"
         const val TRUEHD = "truehd"
         const val VORBIS = "vorbis"
         const val WAV = "wav"
