@@ -1,10 +1,32 @@
 package com.github.damontecres.wholphin.util.profile
 
+import com.github.damontecres.wholphin.ui.gt
+import org.jellyfin.sdk.model.api.MediaStream
+import org.jellyfin.sdk.model.api.MediaStreamType
+
+/** The settings a song's request depends on */
+data class MusicStreamSettings(
+    val preferAc3Surround: Boolean,
+    val directPlayContainers: List<String>,
+    /** See [MusicStreamProfile.maxAudioChannels] */
+    val maxAudioChannels: Int?,
+    val maxStreamingBitrate: Int,
+)
+
+/** One song's universal audio request: Jellyfin's parameters, by their names */
+data class MusicStreamRequest(
+    val container: List<String>,
+    val transcodingContainer: String,
+    val audioCodec: String,
+    val maxAudioChannels: Int?,
+    val maxStreamingBitrate: Int,
+)
+
 /**
  * What the music player asks of Jellyfin's universal audio request.
  *
  * Jellyfin sends a song as it is only when the file's container is in [directPlayContainers] together with the song's
- * codec; otherwise it converts the song, to [TRANSCODING_CODEC] in [TRANSCODING_CONTAINER]. Each entry is
+ * codec; otherwise it converts the song: to FLAC, or to AAC when FLAC could exceed the maximum bitrate. Each entry is
  * "container|codec|codec". The containers are Jellyfin's names for the files, not their extensions: .mka is "mkv",
  * .m4a is "mov,mp4,m4a,3gp,3g2,mj2" (any one of them matches), .ogg and .opus are "ogg". Only files the player can open
  * (Media3's DefaultExtractorsFactory) are listed: WavPack, Monkey's Audio and WMA are converted.
@@ -51,17 +73,64 @@ object MusicStreamProfile {
      *
      * Jellyfin's universal audio request applies maxAudioChannels through a codec profile whose containers are the
      * entries exactly as sent ("mkv|truehd|…"), which never equal a file's container ("mkv"). So the limit is
-     * checked here, and such a song is requested with only [TRANSCODING_CONTAINER], a plain entry the limit does
-     * apply to.
+     * checked here, and such a song is requested with only "flac", a plain entry the limit does apply to.
      */
     fun exceedsChannelLimit(
         maxAudioChannels: Int?,
         channels: Int?,
     ): Boolean = maxAudioChannels != null && channels != null && channels > maxAudioChannels
 
-    /** A song that cannot be sent as it is gets converted to FLAC: lossless, at the source's rate, depth and channels */
-    const val TRANSCODING_CONTAINER = "flac"
-    const val TRANSCODING_CODEC = Codec.Audio.FLAC
+    /** The request for a song with these [streams], as its item lists them */
+    fun request(
+        streams: List<MediaStream>?,
+        settings: MusicStreamSettings,
+    ): MusicStreamRequest {
+        val audioStreams = streams.orEmpty().filter { it.type == MediaStreamType.AUDIO }
+        if (settings.preferAc3Surround && audioStreams.any { it.channels.gt(2) && it.codec != Codec.Audio.AC3 }) {
+            return MusicStreamRequest(
+                container = listOf(AC3_CONTAINER),
+                transcodingContainer = AC3_CONTAINER,
+                audioCodec = Codec.Audio.AC3,
+                maxAudioChannels = AC3_CHANNELS,
+                maxStreamingBitrate = settings.maxStreamingBitrate,
+            )
+        }
+        val needsDownmix = audioStreams.any { exceedsChannelLimit(settings.maxAudioChannels, it.channels) }
+        val song = audioStreams.firstOrNull()
+        val flacFits =
+            maxFlacBitrate(song?.sampleRate, song?.bitDepth, song?.channels, settings.maxAudioChannels) <=
+                settings.maxStreamingBitrate
+        return MusicStreamRequest(
+            container = if (needsDownmix) listOf(Codec.Audio.FLAC) else settings.directPlayContainers,
+            transcodingContainer = if (flacFits) Codec.Audio.FLAC else Codec.Container.TS,
+            audioCodec = if (flacFits) Codec.Audio.FLAC else Codec.Audio.AAC,
+            maxAudioChannels = settings.maxAudioChannels,
+            maxStreamingBitrate = settings.maxStreamingBitrate,
+        )
+    }
+
+    /**
+     * The most a song can take as FLAC, in bits per second: its size uncompressed. Jellyfin doesn't limit FLAC's bitrate,
+     * so a song is converted to FLAC only when this is within the maximum bitrate, and otherwise to AAC, which it does
+     * limit. Anything not known about the song counts as the most it could be.
+     */
+    fun maxFlacBitrate(
+        sampleRate: Int?,
+        bitDepth: Int?,
+        channels: Int?,
+        maxAudioChannels: Int?,
+    ): Long {
+        val sentChannels = minOf(channels ?: FLAC_MAX_CHANNELS, maxAudioChannels ?: FLAC_MAX_CHANNELS, FLAC_MAX_CHANNELS)
+        // FFmpeg makes 16 or 24-bit FLAC; a mix of 16-bit channels may come out as 24-bit
+        val mixed = channels != sentChannels
+        val sentDepth = if (bitDepth != null && bitDepth <= 16 && !mixed) 16 else 24
+        return (sampleRate ?: MAX_SAMPLE_RATE).toLong() * sentDepth * sentChannels
+    }
+
+    private const val AC3_CONTAINER = "mka"
+    private const val AC3_CHANNELS = 6
+    private const val FLAC_MAX_CHANNELS = 8
+    private const val MAX_SAMPLE_RATE = 192_000
 
     /** The playback setting's maximum bitrate, for the request (an Int); without it Jellyfin limits music to 8 Mbps */
     fun maxStreamingBitrate(maxBitrate: Long): Int = maxBitrate.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()

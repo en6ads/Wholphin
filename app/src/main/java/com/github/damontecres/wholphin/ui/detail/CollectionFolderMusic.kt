@@ -33,10 +33,9 @@ import com.github.damontecres.wholphin.ui.components.ViewOptionsSquare
 import com.github.damontecres.wholphin.ui.data.AlbumSortOptions
 import com.github.damontecres.wholphin.ui.data.ArtistSortOptions
 import com.github.damontecres.wholphin.ui.data.SongSortOptions
+import com.github.damontecres.wholphin.ui.detail.music.getPagerForMusicLibrary
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.nav.Destination
-import com.github.damontecres.wholphin.util.ApiRequestPager
-import com.github.damontecres.wholphin.util.GetItemsRequestHandler
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -44,7 +43,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
-import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import java.util.UUID
 
 @HiltViewModel(assistedFactory = CollectionFolderMusicViewModel.Factory::class)
@@ -80,14 +78,7 @@ class CollectionFolderMusicViewModel
 
         fun onClickPlayAll(shuffle: Boolean) {
             viewModelScope.launchDefault {
-                val request =
-                    GetItemsRequest(
-                        userId = serverRepository.currentUser?.id,
-                        parentId = itemId,
-                        includeItemTypes = listOf(BaseItemKind.AUDIO),
-                        recursive = true,
-                    )
-                val pager = ApiRequestPager(api, request, GetItemsRequestHandler, viewModelScope).init()
+                val pager = getPagerForMusicLibrary(api, itemId, serverRepository.currentUser?.id)
                 musicService.setQueue(pager, 0, shuffle)
             }
         }
