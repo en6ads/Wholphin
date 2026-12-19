@@ -106,6 +106,16 @@ class DtsHdFrameCountAudioSinkTest {
     }
 
     @Test
+    fun aCoreWithAnUnknownChannelArrangementIsUnchanged() {
+        for (rate in listOf(48_000, 96_000, 192_000)) {
+            for (amode in listOf(16, 17, 63)) {
+                configure(MimeTypes.AUDIO_DTS_HD, rate)
+                assertEquals("AMODE $amode at $rate Hz", 1, countPassedOn(coreFrame(SFREQ_48000, amode)))
+            }
+        }
+    }
+
+    @Test
     fun aShortFirstBufferIsPassedOnAndTheNextOneDecides() {
         configure(MimeTypes.AUDIO_DTS_HD, 192_000)
         assertEquals(1, countPassedOn(ByteBuffer.wrap(ByteArray(8))))
@@ -136,9 +146,13 @@ class DtsHdFrameCountAudioSinkTest {
     private companion object {
         const val SFREQ_44100 = 8
         const val SFREQ_48000 = 13
+        const val AMODE_5_CHANNELS = 9
 
-        /** A 16-bit big-endian DTS core frame header (ETSI TS 102 114 5.3): 512 samples, 5.1. */
-        fun coreFrame(sfreq: Int): ByteBuffer {
+        /** A 16-bit big-endian DTS core frame header (ETSI TS 102 114 5.3): 512 samples, 5.1 by default. */
+        fun coreFrame(
+            sfreq: Int,
+            amode: Int = AMODE_5_CHANNELS,
+        ): ByteBuffer {
             val bits = StringBuilder()
 
             fun put(
@@ -151,7 +165,7 @@ class DtsHdFrameCountAudioSinkTest {
             put(0, 1) // CPF
             put(15, 7) // NBLKS: 16 blocks of 32 samples
             put(1999, 14) // FSIZE
-            put(9, 6) // AMODE: 5 channels
+            put(amode, 6) // AMODE
             put(sfreq, 4) // SFREQ
             put(24, 5) // RATE
             put(0, 10) // MIX .. ASPF

@@ -61,7 +61,8 @@ internal class DtsHdFrameCountAudioSink(
 
         /**
          * The stream's sample rate over the core's, when [buffer] starts with a DTS core and the core's rate divides
-         * the stream's. 1 when there is no core or the rates don't divide; 0 when [buffer] is too short to tell.
+         * the stream's. 1 when there is no core, its header can't be parsed or the rates don't divide; 0 when [buffer]
+         * is too short to tell.
          * [buffer]'s position is not changed.
          */
         @VisibleForTesting
@@ -74,9 +75,15 @@ internal class DtsHdFrameCountAudioSink(
             if (DtsUtil.getFrameType(ByteBuffer.wrap(header).int) != DtsUtil.FRAME_TYPE_CORE) return 1
             // Only the sample rate of the parsed format is used
             val coreSampleRate =
-                DtsUtil
-                    .parseDtsFormat(header, null, null, 0, MimeTypes.AUDIO_DTS_HD, null)
-                    .sampleRate
+                try {
+                    DtsUtil
+                        .parseDtsFormat(header, null, null, 0, MimeTypes.AUDIO_DTS_HD, null)
+                        .sampleRate
+                } catch (ex: IndexOutOfBoundsException) {
+                    // Media3 looks up the channel arrangement without checking that it's one it knows
+                    Timber.w(ex, "DTS core header can't be parsed")
+                    return 1
+                }
             val divides = coreSampleRate > 0 && streamSampleRate > coreSampleRate && streamSampleRate % coreSampleRate == 0
             return if (divides) streamSampleRate / coreSampleRate else 1
         }
