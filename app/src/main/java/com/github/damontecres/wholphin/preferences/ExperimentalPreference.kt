@@ -144,6 +144,17 @@ object ExperimentalPreference {
             },
             summary = R.string.truehd_mat_packing_summary,
         )
+
+    val SharpImageSubtitles =
+        AppSwitchPreference<AppPreferences>(
+            title = R.string.sharp_image_subtitles,
+            defaultValue = false,
+            getter = { it.experimentalPreferences.sharpImageSubtitles },
+            setter = { prefs, value ->
+                prefs.updateExperimentalPreferences { sharpImageSubtitles = value }
+            },
+            summary = R.string.sharp_image_subtitles_summary,
+        )
 }
 
 val experimentalPreferences =
@@ -162,8 +173,11 @@ val experimentalPreferences =
                         }
                         add(ExperimentalPreference.PreferAc3ForSurround)
                         add(ExperimentalPreference.DisableAudioOffload)
-                        // Only the Cube 3's audio sink has the app's MAT packer
-                        if (Build.MODEL == "AFTGAZL") add(ExperimentalPreference.TrueHdMatPacking)
+                        // Only the Cube 3's audio sink has the app's MAT packer, and its subtitle layer is made for that chip
+                        if (Build.MODEL == "AFTGAZL") {
+                            add(ExperimentalPreference.TrueHdMatPacking)
+                            add(ExperimentalPreference.SharpImageSubtitles)
+                        }
                     },
             ),
         )

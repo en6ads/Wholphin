@@ -77,6 +77,7 @@ import com.github.damontecres.wholphin.preferences.AssPlaybackMode
 import com.github.damontecres.wholphin.preferences.DpadSeekMode
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.preferences.enabled
 import com.github.damontecres.wholphin.preferences.skipBackOnResume
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
@@ -377,6 +378,44 @@ fun PlaybackPageContent(
     ) {
         val playerSize by animateFloatAsState(if (state.nextUp == null) 1f else .6f)
         var playerSurfaceSize by remember { mutableStateOf(IntSize.Zero) }
+
+        val subtitleSettings =
+            remember(state.currentMediaInfo) {
+                Timber.v("subtitle choice: ${state.currentMediaInfo.videoStream?.hdr}")
+                val useSeparate =
+                    preferences.appPreferences.interfacePreferences.subtitlesPreferences.useSeparateHdr
+                if (useSeparate && state.currentMediaInfo.videoStream?.hdr == true) {
+                    preferences.appPreferences.interfacePreferences.hdrSubtitlesPreferences
+                } else {
+                    preferences.appPreferences.interfacePreferences.subtitlesPreferences
+                }
+            }
+        val subtitleImageOpacity =
+            remember(subtitleSettings) { subtitleSettings.imageSubtitleOpacity / 100f }
+        val subtitleMaxSize by animateFloatAsState(if (controllerViewState.controlsVisible) .7f else 1f)
+        val isImageSubtitles =
+            remember(state.subtitleCues) { state.subtitleCues.firstOrNull()?.bitmap != null }
+
+        val subtitleVisible =
+            skipIndicatorDuration == 0L &&
+                state.currentPlayback?.subtitleIndexEnabled == true &&
+                !presentationState.coverSurface
+
+        // Image subtitles in 4K, on a layer of their own (see SharpSubtitleView), if the user wants that
+        val sharpSubtitlesPossible by sharpSubtitlesPossible()
+        var sharpSubtitlesReady by remember { mutableStateOf(false) }
+        val sharpSubtitles =
+            preferences.appPreferences.experimentalPreferences.enabled { sharpImageSubtitles } &&
+                sharpSubtitlesPossible && stereoUi == null && player is ExoPlayer &&
+                state.currentPlayback?.let { playback ->
+                    playback.mediaSourceInfo.mediaStreams
+                        ?.firstOrNull { it.index == playback.subtitleIndex }
+                        ?.isTextSubtitleStream == false
+                } == true
+
+        val sharpSubtitlesFit = remember(state.subtitleCues) { SubtitleArea.of(state.subtitleCues, SubtitleArea.USUAL) != null }
+        val sharpSubtitlesShown = sharpSubtitles && sharpSubtitlesReady && sharpSubtitlesFit
+
         // The video surface, outside the per-eye drawing (framePackedSurface); its last full size stays for the
         // subtitles while it is out of the way.
         Box(
@@ -397,6 +436,19 @@ fun PlaybackPageContent(
                                 playerSurfaceSize = it
                             }
                         },
+                )
+            }
+            if (sharpSubtitles) {
+                AndroidView(
+                    factory = { context -> SharpSubtitleView(context) { sharpSubtitlesReady = it } },
+                    update = { view ->
+                        view.show(if (subtitleVisible && sharpSubtitlesFit) state.subtitleCues else emptyList(), subtitleImageOpacity)
+                    },
+                    onRelease = {
+                        it.release()
+                        sharpSubtitlesReady = false
+                    },
+                    modifier = Modifier.fillMaxSize(subtitleMaxSize).align(Alignment.TopCenter),
                 )
             }
         }
@@ -554,32 +606,10 @@ fun PlaybackPageContent(
             )
 
             var subtitleStyleAppliedForHdr by remember { mutableStateOf(state.currentMediaInfo.videoStream?.hdr == true) }
-            val subtitleSettings =
-                remember(state.currentMediaInfo) {
-                    Timber.v("subtitle choice: ${state.currentMediaInfo.videoStream?.hdr}")
-                    val useSeparate =
-                        preferences.appPreferences.interfacePreferences.subtitlesPreferences.useSeparateHdr
-                    if (useSeparate && state.currentMediaInfo.videoStream?.hdr == true) {
-                        preferences.appPreferences.interfacePreferences.hdrSubtitlesPreferences
-                    } else {
-                        preferences.appPreferences.interfacePreferences.subtitlesPreferences
-                    }
-                }
-            val subtitleImageOpacity =
-                remember(subtitleSettings) { subtitleSettings.imageSubtitleOpacity / 100f }
 
             // Subtitles
-            val subtitleMaxSize by animateFloatAsState(if (controllerViewState.controlsVisible) .7f else 1f)
-            val isImageSubtitles =
-                remember(state.subtitleCues) { state.subtitleCues.firstOrNull()?.bitmap != null }
-
             // Reset cueCount when density changes to force re-applying subtitle style
             var cueCount by remember(density) { mutableIntStateOf(0) }
-
-            val subtitleVisible =
-                skipIndicatorDuration == 0L &&
-                    state.currentPlayback?.subtitleIndexEnabled == true &&
-                    !presentationState.coverSurface
 
             AndroidView(
                 factory = { context ->
@@ -608,7 +638,7 @@ fun PlaybackPageContent(
                         Timber.v("Switching SDR/HDR, reapplying subtitle style")
                         subtitleSettings.applyTo(subtitleView)
                     }
-                    subtitleView.setCues(state.subtitleCues)
+                    subtitleView.setCues(if (isImageSubtitles && sharpSubtitlesShown) emptyList() else state.subtitleCues)
                     if (state.subtitleCues.size > cueCount) {
                         Timber.i("Applying subtitle style to SubtitleView")
                         // The output creates a painter for each cue, so need to apply the changes when the number of cues increases

@@ -260,6 +260,10 @@ message ExperimentalPreferences {
   // Cube 3 TrueHD passthrough: the app packs MAT (Kodi's packer) and sends IEC 61937, instead of raw TrueHD for
   // Fire OS's Dolby encoder to pack. Off by default
   bool truehd_mat_packing = 14;
+  // Field 15 is used by the direct USB output
+  // Cube 3 with a 4K output: image subtitles (PGS) are enlarged by the app and drawn in 4K, on a layer of their own.
+  // Off by default
+  bool sharp_image_subtitles = 16;
 }
 
 message AppPreferences {
