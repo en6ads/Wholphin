@@ -54,6 +54,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -653,6 +654,21 @@ fun PlaybackPageContent(
                         },
             )
         }
+
+        ReportOverlays(
+            // Everything that can reach the black bars. A window over the player (a dialog, Fire OS) takes its focus.
+            menu =
+                controllerViewState.controlsVisible || skipIndicatorDuration != 0L || showSegment ||
+                    showProcessInfo || state.nextUp != null || playbackDialog != null ||
+                    subtitleSearchState.status != SubtitleSearchStatus.Inactive ||
+                    !LocalWindowInfo.current.isWindowFocused,
+            subtitle =
+                subtitleOnScreen(
+                    playback = state.currentPlayback,
+                    cues = state.subtitleCues.isNotEmpty(),
+                    libass = playerInstance.assHandler != null,
+                ),
+        )
 
         if (showProcessInfo && player is ExoPlayer && !controllerViewState.controlsVisible) {
             PlayerProcessInfo(
