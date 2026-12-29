@@ -66,6 +66,7 @@ import com.github.damontecres.wholphin.util.Mvc3dVideoRenderer
 import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.TrueHdIecOutputProvider
 import com.github.damontecres.wholphin.util.TrueHdIecTrackFormat
+import com.github.damontecres.wholphin.util.Vc1FrameTimesExtractorsFactory
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.ffmpegDecodes
 import com.google.common.util.concurrent.Futures
@@ -165,6 +166,8 @@ class PlayerFactory
                             (if (convertDolbyVisionProfile7) DolbyVisionProfile7ExtractorsFactory(this) else this)
                                 // Blu-ray 3D: marks MVC tracks, outermost too (only with the setting on)
                                 .let { if (mvc3d) Mvc3dExtractorsFactory(it) else it }
+                                // VC-1 from Matroska: display times instead of decode times
+                                .let { Vc1FrameTimesExtractorsFactory(it) }
                         var renderersFactory: RenderersFactory =
                             WholphinRenderersFactory(
                                 context,
