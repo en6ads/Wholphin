@@ -29,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import kotlin.random.Random
 
 /**
  * Times are in frames here: picture 5 has the decode time 5 * [FRAME_US]. The output checks every sample's bytes too,
@@ -169,7 +170,7 @@ class Vc1FrameTimesTest {
     fun leavesDisplayTimesAlone() {
         start()
         // A file which has the times this class would make
-        listOf(I to 0, P to 3, B to 1, B to 2, P to 5, B to 4).forEach { (picture, time) -> writeAt(time * FRAME_US, frame(picture)) }
+        writeAll(I to 0, P to 3, B to 1, B to 2, P to 5, B to 4)
         assertTimes(0, 3, 1, 2, 5, 4)
 
         track.endOfInput()
@@ -178,14 +179,125 @@ class Vc1FrameTimesTest {
     }
 
     @Test
-    fun decidesWithoutABPictureAfterAWhile() {
+    fun leavesAStreamWithoutBPicturesAlone() {
+        start()
+        write(I, *IntArray(30) { P })
+        assertTimes(*IntArray(8) { it })
+
+        track.endOfInput()
+
+        assertTimes(*IntArray(31) { it })
+    }
+
+    @Test
+    fun leavesDisplayTimesAloneAfterALongStartWithoutBPictures() {
+        start()
+        write(I, *IntArray(23) { P })
+        writeAll(P to 26, B to 24, B to 25, P to 27)
+        assertTimes(*IntArray(24) { it }, 26, 24, 25, 27)
+    }
+
+    @Test
+    fun changesTheTimesOnceABPictureTells() {
         start()
         write(I, *IntArray(22) { if (it % 3 == 0) SKIPPED else P })
         assertEquals(0, output.samples.size)
 
-        write(P, B, P)
+        write(P)
+        assertTimes(0)
+        write(B, P)
 
-        assertTimes(*IntArray(23) { it + 1 }, 25, 24)
+        // Only the first picture had to go before: it stays for two frames.
+        assertTimes(0, *IntArray(22) { it + 2 }, 25, 24)
+    }
+
+    @Test
+    fun handlesAStartWithoutBPicturesOfAnyLength() {
+        for (count in 1..60) {
+            val shown = (0..<count).map { P to it }
+            // Display times stay
+            output.reset()
+            start()
+            writeAll(*shown.toTypedArray(), P to count + 2, B to count, B to count + 1, P to count + 4, B to count + 3)
+            track.endOfInput()
+            assertTimes(*IntArray(count) { it }, count + 2, count, count + 1, count + 4, count + 3)
+
+            // Decode times change, and every picture is shown for one frame, but for one at most
+            output.reset()
+            start()
+            next = 0
+            write(*IntArray(count) { P }, P, B, B, P, B)
+            track.endOfInput()
+            val times = output.samples.map { (it.timeUs / FRAME_US).toInt() }
+            assertEquals(listOf(count + 3, count + 1, count + 2, count + 5, count + 4), times.drop(count))
+            val passed = maxOf(0, count + 2 - 24)
+            assertEquals((0..<count).map { if (it < passed) it else it + 1 }, times.take(count))
+        }
+    }
+
+    @Test
+    fun holdsNoMoreThanASecond() {
+        start()
+        for (i in 1..200) {
+            write(if (i % 50 == 1) I else P)
+            assertEquals(maxOf(0, i - 23), output.samples.size)
+        }
+    }
+
+    @Test
+    fun isNotMisledByBPicturesWithoutTheirReferencePicture() {
+        // After a seek or missing data, the first B pictures follow each other: with display times they go up as well.
+        start()
+        write(I, P)
+        seek()
+        writeAll(B to 51, B to 52, P to 56, B to 54, B to 55)
+        assertTimes(51, 52, 56, 54, 55)
+        seek()
+        next = 80
+        write(P, P)
+        assertTimes(80, 81)
+    }
+
+    @Test
+    fun keepsLookingAfterASeek() {
+        start()
+        write(I, P, P)
+        seek()
+        next = 50
+        write(I, P, B, P)
+        assertTimes(51, 53, 52)
+    }
+
+    @Test
+    fun treatsRandomFilesByTheirTimes() {
+        val random = Random(17)
+        repeat(300) { round ->
+            // Pictures in decode order, with their place in display order
+            val pictures = mutableListOf<Pair<Int, Int>>()
+            var time = 0
+            val withoutB = random.nextInt(40)
+            while (pictures.size < 120) {
+                val between = if (pictures.size <= withoutB) 0 else random.nextInt(4)
+                pictures += (if (random.nextInt(9) == 0) I else P) to time + between
+                repeat(between) { pictures += B to time + it }
+                time += between + 1
+            }
+            output.reset()
+            start()
+            writeAll(*pictures.toTypedArray())
+            track.endOfInput()
+            assertEquals("display times, round $round", pictures.map { it.second * FRAME_US }, output.samples.map { it.timeUs })
+
+            output.reset()
+            start()
+            next = 0
+            write(*pictures.map { it.first }.toIntArray())
+            track.endOfInput()
+            // One frame later than in display order, once the first B picture has told
+            val passed = maxOf(0, pictures.indexOfFirst { it.first == B } + 1 - 24)
+            val expected = pictures.mapIndexed { i, (_, place) -> (if (i < passed) place else place + 1) * FRAME_US }
+            assertEquals("decode times, round $round", expected, output.samples.map { it.timeUs })
+        }
     }
 
     @Test
@@ -371,6 +483,9 @@ class Vc1FrameTimesTest {
     private fun write(vararg pictures: Int) = pictures.forEach { writeData(frame(it, 5 + next % 7)) }
 
     private fun writeData(data: ByteArray) = writeAt(next * FRAME_US, data).also { next++ }
+
+    /** Pictures with times of their own, in frames. */
+    private fun writeAll(vararg pictures: Pair<Int, Int>) = pictures.forEach { (picture, time) -> writeAt(time * FRAME_US, frame(picture)) }
 
     /** Writes a sample the way the Matroska reader does: in parts, from the file or from memory. */
     private fun writeAt(

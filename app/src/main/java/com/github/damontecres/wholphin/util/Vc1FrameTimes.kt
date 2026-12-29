@@ -34,6 +34,10 @@ import timber.log.Timber
  * So a reference picture's time is held back until the next reference picture arrives. pannal's CoreELEC build for
  * Amlogic devices (`vc1_repair_timestamps`) uses the same rule, and checked it against the times on Blu-ray discs.
  *
+ * A file can have display times already, and only a B picture tells: right after its reference picture, it has an earlier
+ * time than that one if the times are display times, and a later one if they are decode times. Until then all times stay
+ * as they are. If the first B picture comes late, the picture before the change stays on screen for one frame more.
+ *
  * media3 does not report a frame rate for Matroska either. Without one, Amlogic's decoder measures it from the first
  * pictures it shows, and gets it wrong if the film starts with skipped pictures. It uses that rate to work out a time it
  * has lost, so a picture then comes out far too late every now and then, and the ones after it are dropped. The film's
@@ -97,7 +101,7 @@ internal class Vc1FrameTimesTrackOutput(
         /** Not VC-1 from Matroska, or a file which has display times already. */
         OFF,
 
-        /** Holding pictures until a B picture tells which times the file has. */
+        /** Holding the last pictures, with their own times, until a B picture tells which times the file has. */
         CHECKING,
 
         ON,
@@ -126,6 +130,7 @@ internal class Vc1FrameTimesTrackOutput(
 
     private var frameUs = DEFAULT_FRAME_US
     private var lastTimeUs = C.TIME_UNSET
+    private var lastReference = false
 
     override fun format(format: Format) {
         releaseAll()
@@ -213,20 +218,24 @@ internal class Vc1FrameTimesTrackOutput(
         val step = if (lastTimeUs == C.TIME_UNSET) 0L else timeUs - lastTimeUs
         lastTimeUs = timeUs
         if (step in 1..MAX_FRAME_US) frameUs = step
+        val decides = !reference && lastReference && step != 0L
+        lastReference = reference
         val sample = Sample(timeUs, flags, size, written - offset, cryptoData, reference)
 
         if (state == State.CHECKING) {
             held += sample
-            if (!reference && step < 0) {
+            if (decides && step < 0) {
                 Timber.i("VC-1: the file has display times, left as they are")
                 state = State.OFF
                 releaseAll()
-            } else if ((!reference && step > 0) || held.size == MAX_CHECKED) {
+            } else if (decides) {
                 Timber.i("VC-1: the file has decode times, reference pictures get their display times")
                 state = State.ON
                 val checked = held.toList()
                 held.clear()
                 checked.forEach { add(it) }
+            } else if (held.size == MAX_CHECKED) {
+                held.removeFirst().let { pass(it, it.timeUs) }
             }
             return
         }
@@ -274,7 +283,7 @@ internal class Vc1FrameTimesTrackOutput(
         /** Room for the headers in front of a key frame. */
         const val HEAD_SIZE = 128
 
-        /** Pictures looked at when there is no B picture among them, about a second. */
+        /** The most pictures held while there is no B picture to tell, about a second. */
         const val MAX_CHECKED = 24
 
         /** VC-1 allows 7 B pictures between reference pictures. */
