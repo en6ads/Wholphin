@@ -86,9 +86,14 @@ internal class FireTvChroma(
         if (mode != BYPASS && location !in 2..5) return null
         val request =
             byteArrayOf(
-                1, location.toByte(), mode.toByte(), 0,
-                f.width.toByte(), (f.width shr 8).toByte(),
-                f.height.toByte(), (f.height shr 8).toByte(),
+                1,
+                location.toByte(),
+                mode.toByte(),
+                0,
+                f.width.toByte(),
+                (f.width shr 8).toByte(),
+                f.height.toByte(),
+                (f.height shr 8).toByte(),
             )
         return runCatching {
             val flags = OsConstants.O_WRONLY or OsConstants.O_CLOEXEC or OsConstants.O_NOFOLLOW
@@ -111,8 +116,10 @@ internal class FireTvChroma(
         fun eligible(f: Format): Boolean =
             Build.MODEL == "AFTGAZL" && f.drmInitData == null &&
                 f.width in 3200..4096 && f.height in 240..2160 &&
-                (f.sampleMimeType == MimeTypes.VIDEO_H265 || f.sampleMimeType == MimeTypes.VIDEO_H264 ||
-                    f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) &&
+                (
+                    f.sampleMimeType == MimeTypes.VIDEO_H265 || f.sampleMimeType == MimeTypes.VIDEO_H264 ||
+                        f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
+                ) &&
                 !Mvc3d.isMvc(f) && device.canWrite() &&
                 runCatching { OsConstants.S_ISCHR(Os.lstat(device.path).st_mode) }.getOrDefault(false)
     }

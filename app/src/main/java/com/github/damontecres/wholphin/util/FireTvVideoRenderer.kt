@@ -22,9 +22,11 @@ open class FireTvVideoRenderer(
         isStarted: Boolean,
     ): DecoderReuseEvaluation =
         if ((FireTvChroma.eligible(oldFormat) || FireTvChroma.eligible(newFormat)) &&
-            (oldFormat.initializationData.isEmpty() || !oldFormat.initializationDataEquals(newFormat) ||
-                oldFormat.width != newFormat.width || oldFormat.height != newFormat.height ||
-                oldFormat.sampleMimeType != newFormat.sampleMimeType || oldFormat.codecs != newFormat.codecs)
+            (
+                oldFormat.initializationData.isEmpty() || !oldFormat.initializationDataEquals(newFormat) ||
+                    oldFormat.width != newFormat.width || oldFormat.height != newFormat.height ||
+                    oldFormat.sampleMimeType != newFormat.sampleMimeType || oldFormat.codecs != newFormat.codecs
+            )
         ) {
             DecoderReuseEvaluation(
                 codecInfo.name,

@@ -158,7 +158,10 @@ internal object ChromaSps {
             n(16)
             ue(31)
             when (profile) {
-                66, 77, 88 -> Unit
+                66, 77, 88 -> {
+                    Unit
+                }
+
                 100, 110, 122, 244 -> {
                     require(ue() == 1)
                     ue()
@@ -179,11 +182,17 @@ internal object ChromaSps {
                         }
                     }
                 }
-                else -> error("Unsupported AVC profile")
+
+                else -> {
+                    error("Unsupported AVC profile")
+                }
             }
             ue()
             when (ue(2)) {
-                0 -> ue()
+                0 -> {
+                    ue()
+                }
+
                 1 -> {
                     bit()
                     ue()

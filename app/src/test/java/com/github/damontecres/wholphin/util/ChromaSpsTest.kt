@@ -29,7 +29,8 @@ class ChromaSpsTest {
 
     @Test
     fun handlesInBandHev1WithoutMovingTheInput() {
-        val sps = annexB("420101222000000300900000030000030099a001e020021c4d96566924caf016a1220136c2000007d20000bb80c13920bc00005d75c80000baeb91")
+        val sps =
+            annexB("420101222000000300900000030000030099a001e020021c4d96566924caf016a1220136c2000007d20000bb80c13920bc00005d75c80000baeb91")
         val input = ByteBuffer.allocateDirect(100)
         input.position(3)
         input.put(sps)
