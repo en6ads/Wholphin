@@ -9,11 +9,14 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.hardware.display.DisplayManager
 import android.opengl.EGL14
+import android.opengl.EGLContext
+import android.opengl.EGLSurface
 import android.opengl.GLES30
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Display
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -29,6 +32,10 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.util.GlProgram
 import androidx.media3.common.util.GlUtil
 import androidx.media3.common.util.UnstableApi
+import com.github.damontecres.wholphin.preferences.AppPreferences
+import com.github.damontecres.wholphin.preferences.enabled
+import com.github.damontecres.wholphin.util.profile.Codec
+import org.jellyfin.sdk.model.api.MediaStream
 import timber.log.Timber
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -41,8 +48,9 @@ import java.util.concurrent.TimeUnit
  * The Fire TV Cube 3 takes no more than 1920 x 1080 pixels for a layer over the video, and enlarges them to the size it
  * covers. So the layer covers only the part of the screen where the subtitle is, see [SubtitleArea].
  */
-class SharpSubtitleView(
+internal class SharpSubtitleView(
     context: Context,
+    private val createRenderer: (Surface) -> SubtitleRenderer = ::SharpSubtitleRenderer,
     private val onReady: (Boolean) -> Unit,
 ) : ViewGroup(context),
     SurfaceHolder.Callback {
@@ -56,8 +64,14 @@ class SharpSubtitleView(
     private var area = SubtitleArea.USUAL
     private var moved = false
 
+    /** When the layer is surely in its place, in [SystemClock.uptimeMillis] */
+    private var settled = 0L
+
+    /** Counts the surfaces, so that late news about an old one is not taken for news about the present one */
+    private var surfaces = 0
+
     // Only on the thread
-    private var renderer: SharpSubtitleRenderer? = null
+    private var renderer: SubtitleRenderer? = null
 
     init {
         layer.setZOrderMediaOverlay(true)
@@ -80,10 +94,12 @@ class SharpSubtitleView(
             // The old subtitle must not be seen in the new place, nor the new one in the old place
             this.area = area
             moved = true
-            handler.post { attempt("clear") { renderer?.draw(emptyList(), 1f, area) } }
+            forgetDraws()
+            val surface = surfaces
+            handler.post { drawOrStop(emptyList(), 1f, area, surface) }
             requestLayout()
-        } else if (!moved) {
-            draw(0)
+        } else {
+            draw()
         }
     }
 
@@ -110,7 +126,8 @@ class SharpSubtitleView(
         layer.layout(place.left, place.top, place.right, place.bottom)
         if (moved) {
             moved = false
-            draw(MOVE_TIME)
+            settled = SystemClock.uptimeMillis() + MOVE_TIME
+            draw()
         }
     }
 
@@ -131,16 +148,16 @@ class SharpSubtitleView(
         height: Int,
     ) {
         val surface = holder.surface
+        val number = leaveSurface()
         handler.post {
             stop()
-            if (attempt("start") { renderer = SharpSubtitleRenderer(surface) }) {
-                main.post { draw(0) }
-                tell(true)
-            }
+            val started = attempt("start") { renderer = createRenderer(surface) }
+            tell(started, number)
         }
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        leaveSurface()
         // The surface must not be used any more once this returns
         val done = CountDownLatch(1)
         val posted =
@@ -149,10 +166,10 @@ class SharpSubtitleView(
                 done.countDown()
             }
         if (posted) done.await(1, TimeUnit.SECONDS)
-        onReady(false)
     }
 
     fun release() {
+        leaveSurface()
         // In this order, so that surfaceDestroyed still waits until the surface is let go
         handler.post {
             stop()
@@ -160,19 +177,39 @@ class SharpSubtitleView(
         }
     }
 
-    private fun draw(delay: Long) {
+    /** Draws what is to be seen now, as soon as the layer is in its place, instead of anything that still waits */
+    private fun draw() {
+        forgetDraws()
+        // Else onLayout does it
+        if (moved) return
         val cues = cues
         val opacity = opacity
         val area = area
-        handler.postDelayed(
-            {
-                if (!attempt("draw") { renderer?.draw(cues, opacity, area) }) {
-                    stop()
-                    tell(false)
-                }
-            },
-            delay,
-        )
+        val surface = surfaces
+        // Not in the past: that would go before what waits already
+        val time = maxOf(settled, SystemClock.uptimeMillis())
+        handler.postAtTime({ drawOrStop(cues, opacity, area, surface) }, DRAW, time)
+    }
+
+    private fun forgetDraws() = handler.removeCallbacksAndMessages(DRAW)
+
+    /** The usual view shows the subtitles until the next surface is ready. Returns the number of that one. */
+    private fun leaveSurface(): Int {
+        forgetDraws()
+        onReady(false)
+        return ++surfaces
+    }
+
+    private fun drawOrStop(
+        cues: List<Cue>,
+        opacity: Float,
+        area: SubtitleArea,
+        surface: Int,
+    ) {
+        if (!attempt("draw") { renderer?.draw(cues, opacity, area) }) {
+            stop()
+            tell(false, surface)
+        }
     }
 
     private fun stop() {
@@ -180,8 +217,17 @@ class SharpSubtitleView(
         renderer = null
     }
 
-    private fun tell(ready: Boolean) {
-        main.post { onReady(ready && isAttachedToWindow) }
+    /** Whether subtitles can be drawn on [surface]. If so, the present one is. */
+    private fun tell(
+        ready: Boolean,
+        surface: Int,
+    ) {
+        main.post {
+            if (surface == surfaces) {
+                onReady(ready)
+                if (ready) draw()
+            }
+        }
     }
 
     private fun attempt(
@@ -199,6 +245,9 @@ class SharpSubtitleView(
     private companion object {
         /** Milliseconds until the layer is surely in its new place, also at 24 pictures per second */
         const val MOVE_TIME = 60L
+
+        /** Marks the draws among what waits on the thread */
+        val DRAW = Any()
     }
 }
 
@@ -263,11 +312,24 @@ data class SubtitleArea(
     }
 }
 
-/** Whether this is a device where [SharpSubtitleView] was tested, and it sends 4K now. That can change when a film starts. */
+/** Whether the user wants [stream], the chosen subtitles, on a [SharpSubtitleView]. It was made and tested for PGS only. */
+internal fun sharpSubtitlesWanted(
+    preferences: AppPreferences,
+    stream: MediaStream?,
+): Boolean =
+    preferences.experimentalPreferences.enabled { sharpImageSubtitles } &&
+        stream?.codec?.lowercase() in setOf(Codec.Subtitle.PGS, Codec.Subtitle.PGSSUB)
+
+/**
+ * Whether this is a device where [SharpSubtitleView] was tested, and it sends 4K now. That can change when a film starts.
+ * Looks at the display only if that is [wanted].
+ */
 @Composable
-fun sharpSubtitlesPossible(): State<Boolean> {
+internal fun sharpSubtitlesPossible(wanted: Boolean): State<Boolean> {
     val context = LocalContext.current
-    return produceState(false, context) {
+    return produceState(false, context, wanted) {
+        value = false
+        if (!wanted || Build.MODEL != "AFTGAZL") return@produceState
         val displays = context.getSystemService(DisplayManager::class.java)
         val listener =
             object : DisplayManager.DisplayListener {
@@ -277,7 +339,7 @@ fun sharpSubtitlesPossible(): State<Boolean> {
 
                 override fun onDisplayChanged(displayId: Int) {
                     val mode = displays.getDisplay(Display.DEFAULT_DISPLAY)?.mode
-                    value = Build.MODEL == "AFTGAZL" && mode != null && mode.physicalWidth >= SubtitleArea.WIDTH
+                    value = mode != null && mode.physicalWidth >= SubtitleArea.WIDTH
                 }
             }
         listener.onDisplayChanged(Display.DEFAULT_DISPLAY)
@@ -319,24 +381,49 @@ internal fun placeOf(
     return RectF(left, top, left + w, top + h)
 }
 
-/** Draws on a surface with OpenGL. Everything on one thread. */
-private class SharpSubtitleRenderer(
-    surface: Surface,
-) {
-    private val display = GlUtil.getDefaultEglDisplay()
-    private val context =
-        GlUtil.createEglContext(EGL14.EGL_NO_CONTEXT, display, 3, GlUtil.EGL_CONFIG_ATTRIBUTES_RGBA_8888)
-    private val target = GlUtil.createEglSurface(display, surface, C.COLOR_TRANSFER_SDR, false)
-    private val program: GlProgram
-
-    init {
-        GlUtil.focusEglSurface(display, context, target, SubtitleArea.PIXELS_WIDE, SubtitleArea.PIXELS_HIGH)
-        program = GlProgram(VERTEX, FRAGMENT)
-        program.setBufferAttribute("corner", floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f), 2)
-    }
-
+/** Draws image subtitles on a surface. Everything on one thread. */
+internal interface SubtitleRenderer {
     /** [area]: what the layer covers */
     fun draw(
+        cues: List<Cue>,
+        opacity: Float,
+        area: SubtitleArea,
+    )
+
+    fun release()
+}
+
+/** With OpenGL */
+internal class SharpSubtitleRenderer(
+    surface: Surface,
+) : SubtitleRenderer {
+    private val display = GlUtil.getDefaultEglDisplay()
+    private var context: EGLContext? = null
+    private var target: EGLSurface? = null
+    private lateinit var program: GlProgram
+
+    init {
+        try {
+            val context =
+                GlUtil.createEglContext(EGL14.EGL_NO_CONTEXT, display, 3, GlUtil.EGL_CONFIG_ATTRIBUTES_RGBA_8888)
+            this.context = context
+            val target = GlUtil.createEglSurface(display, surface, C.COLOR_TRANSFER_SDR, false)
+            this.target = target
+            GlUtil.focusEglSurface(display, context, target, SubtitleArea.PIXELS_WIDE, SubtitleArea.PIXELS_HIGH)
+            program = GlProgram(VERTEX, FRAGMENT)
+            program.setBufferAttribute("corner", floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f), 2)
+        } catch (e: Exception) {
+            // Nobody else can let go of what was made until here
+            try {
+                release()
+            } catch (other: Exception) {
+                e.addSuppressed(other)
+            }
+            throw e
+        }
+    }
+
+    override fun draw(
         cues: List<Cue>,
         opacity: Float,
         area: SubtitleArea,
@@ -402,10 +489,13 @@ private class SharpSubtitleRenderer(
 
     private fun y(pixel: Float) = 1 - pixel / SubtitleArea.PIXELS_HIGH * 2
 
-    fun release() {
-        program.delete()
-        GlUtil.destroyEglSurface(display, target)
-        GlUtil.destroyEglContext(display, context)
+    override fun release() {
+        // Each step also if the one before fails. The program goes with the context.
+        try {
+            target?.let { GlUtil.destroyEglSurface(display, it) }
+        } finally {
+            context?.let { GlUtil.destroyEglContext(display, it) }
+        }
     }
 
     private companion object {

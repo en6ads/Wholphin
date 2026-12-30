@@ -77,7 +77,6 @@ import com.github.damontecres.wholphin.preferences.AssPlaybackMode
 import com.github.damontecres.wholphin.preferences.DpadSeekMode
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.UserPreferences
-import com.github.damontecres.wholphin.preferences.enabled
 import com.github.damontecres.wholphin.preferences.skipBackOnResume
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
@@ -401,19 +400,23 @@ fun PlaybackPageContent(
                 state.currentPlayback?.subtitleIndexEnabled == true &&
                 !presentationState.coverSurface
 
-        // Image subtitles in 4K, on a layer of their own (see SharpSubtitleView), if the user wants that
-        val sharpSubtitlesPossible by sharpSubtitlesPossible()
+        // PGS subtitles in 4K, on a layer of their own (see SharpSubtitleView), if the user wants that
+        val sharpSubtitlesWanted =
+            stereoUi == null && player is ExoPlayer &&
+                sharpSubtitlesWanted(
+                    preferences.appPreferences,
+                    state.currentPlayback?.let { playback ->
+                        playback.mediaSourceInfo.mediaStreams?.firstOrNull { it.index == playback.subtitleIndex }
+                    },
+                )
+        val sharpSubtitlesPossible by sharpSubtitlesPossible(sharpSubtitlesWanted)
         var sharpSubtitlesReady by remember { mutableStateOf(false) }
-        val sharpSubtitles =
-            preferences.appPreferences.experimentalPreferences.enabled { sharpImageSubtitles } &&
-                sharpSubtitlesPossible && stereoUi == null && player is ExoPlayer &&
-                state.currentPlayback?.let { playback ->
-                    playback.mediaSourceInfo.mediaStreams
-                        ?.firstOrNull { it.index == playback.subtitleIndex }
-                        ?.isTextSubtitleStream == false
-                } == true
+        val sharpSubtitles = sharpSubtitlesWanted && sharpSubtitlesPossible
 
-        val sharpSubtitlesFit = remember(state.subtitleCues) { SubtitleArea.of(state.subtitleCues, SubtitleArea.USUAL) != null }
+        val sharpSubtitlesFit =
+            remember(state.subtitleCues, sharpSubtitles) {
+                sharpSubtitles && SubtitleArea.of(state.subtitleCues, SubtitleArea.USUAL) != null
+            }
         val sharpSubtitlesShown = sharpSubtitles && sharpSubtitlesReady && sharpSubtitlesFit
 
         // The video surface, outside the per-eye drawing (framePackedSurface); its last full size stays for the
