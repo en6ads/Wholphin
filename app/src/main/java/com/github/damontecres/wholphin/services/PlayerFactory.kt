@@ -34,6 +34,8 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.FlacStreamMetadata
+import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.session.MediaSession
 import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.mpv.MpvPlayer
@@ -64,6 +66,7 @@ import com.github.damontecres.wholphin.util.Mvc3dCodecAdapterFactory
 import com.github.damontecres.wholphin.util.Mvc3dExtractorsFactory
 import com.github.damontecres.wholphin.util.Mvc3dVideoRenderer
 import com.github.damontecres.wholphin.util.NativeP7Track
+import com.github.damontecres.wholphin.util.PgsColorsExtractorsFactory
 import com.github.damontecres.wholphin.util.TrueHdIecOutputProvider
 import com.github.damontecres.wholphin.util.TrueHdIecTrackFormat
 import com.github.damontecres.wholphin.util.Vc1FrameTimesExtractorsFactory
@@ -73,8 +76,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor
 import io.github.peerless2012.ass.media.factory.AssRenderersFactory
-import io.github.peerless2012.ass.media.kt.withAssMkvSupport
 import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -188,21 +191,28 @@ class PlayerFactory
                                     } else {
                                         AssRenderType.OVERLAY_OPEN_GL
                                     }
-                                assHandler = AssHandler(renderType)
-                                val assSubtitleParserFactory = AssSubtitleParserFactory(assHandler)
-                                renderersFactory = AssRenderersFactory(assHandler, renderersFactory)
+                                val handler = AssHandler(renderType)
+                                assHandler = handler
+                                val assSubtitleParserFactory = AssSubtitleParserFactory(handler)
+                                renderersFactory = AssRenderersFactory(handler, renderersFactory)
                                 DefaultMediaSourceFactory(
                                     dataSourceFactory,
-                                    extractorsFactory
-                                        .withAssMkvSupport(
-                                            assSubtitleParserFactory,
-                                            assHandler,
-                                        ).forDolbyVision(),
+                                    PgsColorsExtractorsFactory(assSubtitleParserFactory) { parsers ->
+                                        // withAssMkvSupport, but with a parser factory of our own
+                                        ExtractorsFactory {
+                                            extractorsFactory
+                                                .createExtractors()
+                                                .map { if (it is MatroskaExtractor) AssMatroskaExtractor(parsers, handler) else it }
+                                                .toTypedArray()
+                                        }
+                                    }.forDolbyVision(),
                                 ).setSubtitleParserFactory(assSubtitleParserFactory)
                             } else {
                                 DefaultMediaSourceFactory(
                                     dataSourceFactory,
-                                    extractorsFactory.forDolbyVision(),
+                                    PgsColorsExtractorsFactory(DefaultSubtitleParserFactory()) { parsers ->
+                                        extractorsFactory.setSubtitleParserFactory(parsers)
+                                    }.forDolbyVision(),
                                 )
                             }
                         val disableAudioOffload =
