@@ -4,6 +4,8 @@ Experimental fork of [Wholphin](https://github.com/damontecres/Wholphin), an
 open-source Jellyfin client for Android TV. This fork adds native Dolby Vision
 Profile 7 FEL and MEL playback on Fire TV Cube 3 using the Fire TV AV Magisk module.
 
+Having trouble with playback? [Here’s what to include in a report](#troubleshooting).
+
 ## What’s new in v1.1.2-fel.7
 
 - ExoPlayer supports the [optional 4K chroma corrections](#4k-chroma-settings) on Cube 3. Thanks to [en6ads](https://github.com/signde/firetv-passthrough/issues/11) for the research and test patterns.
@@ -94,6 +96,9 @@ Wholphin FEL to install apps. If it returns you to Settings after you grant
 permission, select **Download & Update** again. Separate S928X builds use
 their own tags. On v1.1.2-fel.4 or earlier, sideload the signed APK once.
 
+If **Install unknown apps** is empty on Fire OS 7.7.1.6, see the
+[update workaround](#empty-install-unknown-apps-list-on-fire-os-7716).
+
 ## TrueHD seamless branching
 
 Some Blu-ray remuxes have brief TrueHD dropouts where alternate scenes join.
@@ -122,6 +127,86 @@ On Cube 3, Wholphin uses FFmpeg for both 16-bit and 24-bit FLAC when available.
 The built-in Android decoder discards the lowest eight bits of 24-bit samples.
 For movies, selecting **Never use FFmpeg decoders** keeps the Android decoder.
 The final PCM format depends on the audio output path and connected equipment.
+
+## Troubleshooting
+
+Pick one title that reliably shows the problem. Please include the following
+when posting on XDA or [opening a playback issue](https://github.com/signde/Wholphin/issues/new?template=01-playback.yml).
+
+- **Setup.** Device model, full OS build, Wholphin FEL version (including the
+  `-fel` suffix), Jellyfin server version and any modules you use, with versions.
+  List the TV, receiver or soundbar in HDMI connection order and mention whether
+  you use Wi-Fi or Ethernet.
+- **Steps to reproduce.** Include the player (ExoPlayer or MPV), selected audio
+  and subtitle tracks, passthrough and frame-rate matching settings, and any
+  experimental options. Give the playback timestamp and say whether it happens
+  at the same spot on replay. For freezes, does audio continue? Does the buffer
+  run out? If another player works, mention which one and what you changed.
+- **Jellyfin dashboard.** While the problem is happening, check the active
+  session for **Direct Play**, **Remux**, **Direct Stream** or **Transcoding**.
+  Include any reasons Jellyfin lists and whether it converts audio or video.
+- **Playback info.** In full-screen ExoPlayer, press **Menu** (☰) on the remote
+  and take a photo of the overlay during the problem. For audio or HDR issues,
+  also tell us what the receiver and TV report.
+- **File details.** Attach the full [MediaInfo](https://mediaarea.net/en/MediaInfo)
+  report in **Text** view for the original file. Keep the video, audio and
+  subtitle sections, including any conformance errors.
+- **Playback log.** Capture the same attempt using the steps below.
+
+### Capture a playback log
+
+In Wholphin FEL, open **Settings → Advanced Settings** and turn on **Verbose
+logging** under **More**. Connect to the device with ADB. From a writable folder
+on your **computer**, run this before pressing Play. If your prompt looks like
+`gazelle:/ $` or `gazelle:/ #`, you’re already in the device shell. Run `exit`
+to return to your computer first.
+
+```sh
+adb logcat -v threadtime -T 1 > wholphin-fel.txt
+```
+
+Reproduce the problem, wait about 10 seconds after it clears, then press
+**Ctrl+C** in the terminal. If playback never recovers, stop the capture after
+30 seconds. Note when the problem started. The log is in the folder where
+you ran the command.
+
+On Cube 3, run the first two commands while the title is still playing and
+include the results. For Dolby Vision issues with Fire TV AV, also run the
+last two commands. The last one requires root.
+
+```sh
+adb shell getprop ro.build.display.id
+adb shell cat /sys/class/amhdmitx/amhdmitx0/hdmi_hdr_status
+adb shell cat /sys/class/amhdmitx/amhdmitx0/dv_cap
+adb shell su -c "cat /data/adb/modules/firetv_passthrough/video/fel-status.txt"
+```
+
+If ADB is unavailable, immediately after playback select **Send app logs to
+current server** under **More** in **Advanced Settings**. Download the file
+named on screen from **Jellyfin Dashboard → Logs**. This shorter log can miss
+system and decoder messages.
+
+Turn off **Verbose logging** when you finish. **Before posting**, review the
+log, MediaInfo report and screenshots. Remove server URLs, IP addresses,
+access tokens, API keys, usernames, private file paths and device identifiers.
+Keep timestamps, codec details and error messages. Attach the redacted files
+to your report.
+
+### Empty Install unknown apps list on Fire OS 7.7.1.6
+
+On Fire TV Cube 3, this bug affects **only Fire OS 7.7.1.6** (`PS7716.5665N`).
+Fire OS may block the update and then report that no apps have requested
+permission to install other apps. Amazon fixed this in 7.7.1.7.
+
+Connect to the Cube with ADB. Run this command once from a terminal on your
+**computer** to grant installation permission only to Wholphin FEL.
+
+```sh
+adb shell appops set com.github.damontecres.wholphin.fel REQUEST_INSTALL_PACKAGES allow
+```
+
+In Wholphin FEL, go to **Settings → Install update → Download & Update**.
+Select **Install** when Fire OS prompts you.
 
 ## Limitations
 
