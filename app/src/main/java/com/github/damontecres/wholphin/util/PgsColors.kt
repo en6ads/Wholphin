@@ -134,8 +134,13 @@ internal class PgsColorsParser(
     private val inflated = ParsableByteArray()
     private val inflater by lazy { Inflater() }
 
-    /** Set at the first palette that cannot be an HDR one. It then holds for the whole track, dark palettes too. */
-    private var ordinaryColors = false
+    /**
+     * Subtitles so far with a white that no HDR palette has, and those without one. In real films, all have it or next to
+     * none: one HDR film has 2 among 1,214. So a single one doesn't decide for the whole track. It counts for more than a
+     * dark one, though, which any film can have. Kept when the user seeks.
+     */
+    private var withOrdinaryWhite = 0
+    private var others = 0
 
     override fun parse(
         data: ByteArray,
@@ -177,8 +182,15 @@ internal class PgsColorsParser(
             }
         }
 
-        if (entries.any { at(it + 4) > 0 && at(it + 1) > BRIGHTEST_HDR_LUMA }) ordinaryColors = true
-        val white = film.white.takeIf { film.isHdr && !ordinaryColors }
+        val brightest = entries.filter { at(it + 4) > 0 }.maxOfOrNull { at(it + 1) }
+        when {
+            brightest == null -> Unit
+            brightest > BRIGHTEST_HDR_LUMA -> withOrdinaryWhite++
+            else -> others++
+        }
+        val ordinaryColors = withOrdinaryWhite * WEIGHT_OF_WHITE > others
+        // Only 4K discs have HDR palettes, never subtitles made for an SD picture
+        val white = film.white.takeIf { film.isHdr && !isSd && !ordinaryColors }
         for (entry in entries) {
             val color = pgsColor(at(entry + 1), at(entry + 2), at(entry + 3), isSd, white)
             val stored = asMedia3Reads(color)
@@ -197,6 +209,8 @@ internal class PgsColorsParser(
          * (2,800 nits).
          */
         const val BRIGHTEST_HDR_LUMA = 190
+
+        const val WEIGHT_OF_WHITE = 4
     }
 }
 

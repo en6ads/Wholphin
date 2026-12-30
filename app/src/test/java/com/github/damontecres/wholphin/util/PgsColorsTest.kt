@@ -58,6 +58,16 @@ class PgsColorsTest {
     }
 
     @Test
+    fun readsStandardDefinitionPalettesAsOrdinaryOnesOnHdrFilms() {
+        // A gray and a red that could be HDR colors, with no brighter one to tell. Only 4K discs have those.
+        val colors = listOf(c(126), c(81, 240, 90))
+        for (height in listOf(480, 576)) {
+            assertColors(listOf(rgb(128, 128, 128), rgb(255, 0, 0)), parser(hdr = true).show(colors, height = height))
+        }
+        assertTrue(Color.red(parser(hdr = true).show(colors, height = 1080)[0]) > 140)
+    }
+
+    @Test
     fun keepsTheBrightnessOfHdrColors() {
         // The whites of real discs, and a grey. The light that the Cube makes of the result has to be the disc's.
         for (luma in listOf(90, 137, 140, 143, 148)) {
@@ -93,6 +103,44 @@ class PgsColorsTest {
         // From then on, dark ones too
         assertColors(listOf(rgb(128, 128, 128)), parser.show(listOf(c(126))))
         assertColors(listOf(rgb(220, 220, 220)), parser(hdr = true).show(listOf(c(205))))
+    }
+
+    @Test
+    fun keepsWhatItKnowsWhenTheUserSeeks() {
+        val parser = parser(hdr = true)
+        val gray = listOf(c(148))
+        // Nothing tells the two kinds apart yet
+        assertTrue(Color.red(parser.show(gray)[0]) > 230)
+        parser.show(listOf(WHITE))
+        assertColors(listOf(rgb(154, 154, 154)), parser.show(gray))
+        parser.reset()
+        assertColors(listOf(rgb(154, 154, 154)), parser.show(gray))
+    }
+
+    @Test
+    fun doesNotLetOneOddSubtitleDecideForAnHdrFilm() {
+        // As in a real film: 1,212 subtitles with a white of 147, and 2 with one of 192
+        val white = listOf(c(147))
+        val odd = listOf(c(192))
+        val parser = parser(hdr = true)
+        val usual = parser.show(white)
+        repeat(10) { parser.show(white) }
+        assertColors(listOf(rgb(255, 255, 255)), parser.show(odd))
+        assertColors(usual, parser.show(white))
+
+        // Started right at the odd one, it is right again after a few
+        val resumed = parser(hdr = true)
+        resumed.show(odd)
+        repeat(3) { resumed.show(white) }
+        assertColors(usual, resumed.show(white))
+    }
+
+    @Test
+    fun doesNotCountInvisibleSubtitles() {
+        val parser = parser(hdr = true)
+        parser.show(listOf(WHITE))
+        repeat(10) { parser.show(listOf(Entry(16, 128, 128, 0))) }
+        assertColors(listOf(rgb(154, 154, 154)), parser.show(listOf(c(148))))
     }
 
     @Test
