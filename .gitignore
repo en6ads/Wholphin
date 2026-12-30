@@ -55,7 +55,9 @@ app/release/
 app/debug/
 .vscode
 .kotlin
-docs/
+# MkDocs output
+/site/
+__pycache__/
 
 # mpv
 app/src/main/obj/

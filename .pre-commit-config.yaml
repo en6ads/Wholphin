@@ -4,6 +4,8 @@ repos:
     hooks:
       - id: check-xml
       - id: check-yaml
+        # MkDocs loads custom emoji tags. The docs workflow validates this file.
+        exclude: ^mkdocs\.yml$
       - id: end-of-file-fixer
       - id: trailing-whitespace
 - repo: https://github.com/macisamuele/language-formatters-pre-commit-hooks

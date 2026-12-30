@@ -15,7 +15,7 @@ body:
     id: experimental
     attributes:
       label: Experimental settings
-      description: Do you have experiment settings turn on?
+      description: Are experimental settings enabled?
       options:
         - "Yes"
         - "No"
@@ -46,7 +46,7 @@ body:
     attributes:
       label: "App Version"
       description: What version of the app?
-      placeholder: "v0.5.1"
+      placeholder: "v1.1.2-fel.8"
     validations:
       required: true
   - type: input
@@ -54,7 +54,7 @@ body:
     attributes:
       label: "Server Version"
       description: What version of the server?
-      placeholder: "10.11.6"
+      placeholder: "12.4.0"
     validations:
       required: true
   - type: input
@@ -62,14 +62,14 @@ body:
     attributes:
       label: "Device"
       description: What device are you using?
-      placeholder: "NVIDIA Shield TV Pro 2019"
+      placeholder: "Fire TV Cube 3, PS7718.5826N"
     validations:
       required: false
   - type: textarea
     id: logs
     attributes:
       label: "Logs"
-      description: Please [gather any logs or crash reports](https://github.com/damontecres/Wholphin/wiki/Gathering-app-logs) and include them here.
+      description: Follow the [playback checklist](https://signde.github.io/Wholphin/troubleshooting/) and attach a redacted log, MediaInfo report and playback details from the same attempt.
       placeholder: Review logs for personal information before sharing them here publicly!
       render: bash
     validations:

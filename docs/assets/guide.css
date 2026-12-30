@@ -1,0 +1,108 @@
+:root {
+  --md-text-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --md-code-font: "SFMono-Regular", Consolas, monospace;
+  --md-primary-fg-color: #10152f;
+  --md-primary-bg-color: #f4f5ff;
+  --md-primary-bg-color--light: #c7cce8;
+  --wf-blue: #70caff;
+  --wf-violet: #c39cff;
+}
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #0e1122;
+  --md-default-fg-color: #eef0ff;
+  --md-default-fg-color--light: #bec5e0;
+  --md-typeset-a-color: var(--wf-blue);
+  --md-accent-fg-color: var(--wf-violet);
+  --md-code-bg-color: #1b213a;
+  --wf-surface: #171c34;
+  --wf-border: #30395c;
+  --wf-icon: var(--wf-violet);
+}
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #1755af;
+  --md-accent-fg-color: #6727ba;
+  --md-default-fg-color--light: #464e69;
+  --wf-surface: #f5f6ff;
+  --wf-border: #d9def3;
+  --wf-icon: #7141ba;
+}
+/* The Android adaptive icon includes a transparent safe area around the cube. */
+.md-logo img { transform: scale(2); }
+.md-tabs__item--active .md-tabs__link, .md-tabs__link:hover { color: var(--wf-blue); }
+.md-tabs { border-bottom: 1px solid #ffffff17; }
+.md-nav__link--active { font-weight: 650; }
+.md-typeset h1, .md-typeset h2 { color: var(--md-default-fg-color); font-weight: 650; letter-spacing: -.025em; }
+.md-typeset h2 { margin-top: 1.5em; }
+.md-typeset table:not([class]) th { background: var(--wf-surface); }
+.md-typeset table:not([class]) :is(th,td) { padding: .7em .9em; }
+.md-typeset :is(th,td) { overflow-wrap: normal; }
+.md-typeset .intro {
+  position: relative;
+  border-radius: .8rem;
+  color: #f4f5ff;
+  background:
+    radial-gradient(ellipse 32% 100% at 72% 36%, #7f32e538, transparent),
+    radial-gradient(ellipse 33% 130% at 88% 62%, #2288ff38, transparent),
+    #0c112a;
+  box-shadow: inset 0 0 0 1px #949ffc36;
+  padding: clamp(1.2rem, 4vw, 2.5rem);
+}
+.intro::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 44%;
+  background: url(wholphin.webp) center / min(100%, 25rem) auto no-repeat;
+  pointer-events: none;
+}
+.hero-copy { max-width: 54%; }
+.md-typeset .intro h1 { margin: 0; color: white; font-size: clamp(2rem, 5vw, 3.6rem); line-height: 1.1; letter-spacing: -.055em; }
+.intro h1 span {
+  color: var(--wf-blue);
+  background: linear-gradient(115deg, var(--wf-violet), var(--wf-blue));
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+@media (forced-colors: active) {
+  .intro h1 span { -webkit-text-fill-color: currentColor; }
+}
+.intro .headerlink { display: none; }
+.intro p:first-of-type { color: #c7cde9; max-width: 24rem; font-size: 1rem; line-height: 1.5; }
+.intro p:last-child { display: flex; flex-wrap: wrap; gap: .65rem; margin: 1.4rem 0 0; }
+.md-typeset .intro .md-button { display: inline-flex; align-items: center; gap: .4rem; padding: .52rem .9rem; border: 1px solid #7684b4; border-radius: .4rem; font-size: .76rem; color: white; }
+.md-typeset .intro .md-button--primary { background: linear-gradient(110deg, #b6a5ff, var(--wf-blue)); border-color: transparent; color: #0c1230; }
+.md-typeset .intro .md-button:is(:hover,:focus) { background: white; color: #111; }
+.md-typeset .grid.devices { gap: .9rem; }
+.md-typeset .grid.devices > ul > li {
+  border: 1px solid var(--wf-border);
+  border-radius: .6rem;
+  background: var(--wf-surface);
+  padding: 1.1rem;
+  display: flex;
+  flex-direction: column;
+}
+.devices li > p:first-child { display: flex; align-items: center; gap: .55rem; font-size: .94rem; }
+.devices li > p:first-child .twemoji { color: var(--wf-icon); font-size: 1.25rem; }
+.devices li > p:nth-child(2) { color: var(--md-default-fg-color--light); margin: .55rem 0 .8rem; }
+.devices li > p:last-child { margin-top: auto; font-weight: 600; }
+.shortcuts p { display: grid; grid-template-columns: repeat(3,1fr); gap: .55rem; margin-bottom: 1.6rem; }
+.shortcuts a { display: flex; align-items: center; gap: .5rem; border-bottom: 1px solid var(--wf-border); padding: .5rem 0; }
+@media (max-width: 52em) {
+  .intro::before { width: 36%; background-size: 135% auto; }
+  .hero-copy { max-width: 65%; }
+  .shortcuts p { grid-template-columns: repeat(2,1fr); }
+}
+@media (max-width: 36em) {
+  .hero-copy { max-width: none; }
+  .intro::before {
+    position: static;
+    display: block;
+    width: 3.4rem;
+    height: 3.4rem;
+    background-size: 200% auto;
+    margin-bottom: .8rem;
+  }
+  .intro p:first-of-type { font-size: .88rem; }
+  .md-typeset .intro .md-button { padding: .48rem .6rem; font-size: .72rem; }
+  .shortcuts p { grid-template-columns: 1fr; }
+}

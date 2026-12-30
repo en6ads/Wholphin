@@ -1,0 +1,88 @@
+site_name: Wholphin FEL
+site_url: https://signde.github.io/Wholphin/
+site_description: Set up Wholphin FEL on Fire TV Cube 3, verify Dolby Vision playback and troubleshoot Jellyfin audio and video.
+repo_url: https://github.com/signde/Wholphin
+repo_name: signde/Wholphin
+edit_uri: ""
+exclude_docs: |
+  requirements.txt
+hooks:
+  - scripts/docs.py
+watch:
+  - CHANGELOG.md
+  - native/README.md
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn
+    unrecognized_links: warn
+    absolute_links: warn
+theme:
+  name: material
+  font: false
+  favicon: assets/icon.png
+  logo: assets/wholphin.webp
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+extra_css:
+  - assets/guide.css
+plugins:
+  - search
+markdown_extensions:
+  - admonition
+  - tables
+  - attr_list
+  - md_in_html
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - toc:
+      permalink: true
+nav:
+  - Home: index.md
+  - Getting started:
+      - Installation: start/install.md
+      - Recommended settings: start/settings.md
+      - Updates: start/updates.md
+  - Video:
+      - Dolby Vision FEL and MEL: video/fel.md
+      - 4K chroma corrections: video/chroma.md
+      - Dolby Vision levels: video/levels.md
+      - VC-1 and Blu-ray 3D: video/bluray.md
+      - PGS subtitles: video/subtitles.md
+  - Audio:
+      - HDMI passthrough: audio/passthrough.md
+      - TrueHD seamless branching: audio/truehd.md
+      - Music and FLAC: audio/music.md
+  - Interface: interface.md
+  - Troubleshooting:
+      - Report a playback issue: troubleshooting/index.md
+      - Playback problems: troubleshooting/playback.md
+      - Fire OS 7.7.1.6 updates: troubleshooting/updates.md
+  - Development:
+      - Building and contributing: development/index.md
+      - Native playback: development/native.md
+  - Changelog: CHANGELOG.md

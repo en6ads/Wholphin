@@ -21,7 +21,7 @@ profile; check the server's playback decision.
 
 ## Chroma corrections
 
-Starting with v1.1.2-fel.7, ExoPlayer can request the Cube’s [4K chroma corrections](../README.md#4k-chroma-settings)
+Starting with v1.1.2-fel.7, ExoPlayer can request the Cube’s [4K chroma corrections](../docs/video/chroma.md)
 through the optional [Fire TV AV interface](https://github.com/signde/firetv-passthrough/blob/main/docs/CHROMA-INTERFACE.md).
 `ChromaSps` reads the video’s sample position from the AVC or HEVC sequence
 parameter set. `FireTvChroma` holds the session across seeks and closes it
@@ -82,16 +82,16 @@ performance has not been validated.
 
 Gradle derives the version name from the nearest `v*` tag and the version
 code from the number of `v*` and `p*` tags. Use a checkout with the full tag
-history. For v1.1.2-fel.6, verify version code **71** and the asset name
-`Wholphin-FEL-v1.1.2-fel.6-armeabi-v7a.apk` before publishing. The updater
-matches the release tag and ABI in the filename.
+history. Before publishing, verify that the version code increases
+and the APK follows `Wholphin-FEL-<tag>-armeabi-v7a.apk`. The updater matches
+the release tag and ABI in the filename.
 
 Build the native libraries before the release APK; Gradle packages their
 gitignored output but does not build them:
 
 ```sh
 ./scripts/build-firetv-fel.sh
-./scripts/build-firetv-mvc3d.sh
+bash scripts/build-firetv-mvc3d.sh
 ./gradlew :app:assembleFiretvRelease
 ```
 
