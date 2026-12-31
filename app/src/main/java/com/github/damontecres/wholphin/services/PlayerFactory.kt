@@ -72,6 +72,7 @@ import com.github.damontecres.wholphin.util.TrueHdIecTrackFormat
 import com.github.damontecres.wholphin.util.Vc1FrameTimesExtractorsFactory
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.ffmpegDecodes
+import com.github.damontecres.wholphin.util.isUsbDacConnected
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -443,6 +444,7 @@ class WholphinRenderersFactory(
         val cubeOutputProvider =
             CubeAudioOutputProvider(
                 if (trueHdMatPacking) TrueHdIecOutputProvider(outputProvider, trueHdIecTrackFormat) else outputProvider,
+                usbDacConnected = { isUsbDacConnected(context) },
             )
         val sink =
             DefaultAudioSink
