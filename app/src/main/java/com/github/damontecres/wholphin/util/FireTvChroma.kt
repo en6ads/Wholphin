@@ -26,8 +26,7 @@ internal class FireTvChroma(
         ) {
             return delegate.createAdapter(configuration)
         }
-        val hevc = f.sampleMimeType != MimeTypes.VIDEO_H264
-        val loc = ChromaSps.read(f.initializationData, hevc)
+        val loc = ChromaSps.read(f.initializationData, f.sampleMimeType)
         val dv = f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
         val mode =
             when {
@@ -41,8 +40,8 @@ internal class FireTvChroma(
             return SessionAdapter(adapter, session)
         }
 
-        // Some hev1 MP4s have an empty hvcC array. Look for a base SPS in the
-        // first access unit before the FEL adapter splits it. Never scan every frame.
+        // Some hev1 MP4s have an empty hvcC array, and AV1 and MPEG-2 have their header in the stream.
+        // Look for it in the first access unit before the FEL adapter splits it. Never scan every frame.
         return object : SessionAdapter(adapter, null) {
             private var pending = true
 
@@ -55,7 +54,7 @@ internal class FireTvChroma(
             ) {
                 if (pending && size > 0) {
                     pending = false
-                    val location = runCatching { ChromaSps.inBand(getInputBuffer(index), offset, size, hevc) }.getOrNull()
+                    val location = runCatching { ChromaSps.inBand(getInputBuffer(index), offset, size, f.sampleMimeType) }.getOrNull()
                     if (location != null) session = open(f, location, mode)
                 }
                 super.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
@@ -83,7 +82,7 @@ internal class FireTvChroma(
         mode: Int,
     ): FileDescriptor? {
         if (Build.VERSION.SDK_INT < 27) return null
-        if (mode != BYPASS && location !in 2..5) return null
+        if (!allowed(f.width, f.height, location, mode)) return null
         val request =
             byteArrayOf(
                 1,
@@ -115,12 +114,42 @@ internal class FireTvChroma(
 
         fun eligible(f: Format): Boolean =
             Build.MODEL == "AFTGAZL" && f.drmInitData == null &&
-                f.width in 3200..4096 && f.height in 240..2160 &&
-                (
-                    f.sampleMimeType == MimeTypes.VIDEO_H265 || f.sampleMimeType == MimeTypes.VIDEO_H264 ||
-                        f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
-                ) &&
+                inScope(f.sampleMimeType, f.width, f.height) &&
                 !Mvc3d.isMvc(f) && device.canWrite() &&
                 runCatching { OsConstants.S_ISCHR(Os.lstat(device.path).st_mode) }.getOrDefault(false)
+
+        /** 1080p with its cropped and narrower sizes, but not 720p. */
+        private fun isHd(
+            width: Int,
+            height: Int,
+        ) = width in 1..1920 && height in 1..1088 && (width > 1280 || height > 720)
+
+        // At 1080p the deinterlacer moves the color of uncompressed frames half a line up. The module checks each frame
+        // and leaves compressed ones (10-bit HEVC) to the deinterlacer, which is right for them. VP9 is always right,
+        // and the VC-1 decoder stops after a few frames without the deinterlacer.
+        fun inScope(
+            mimeType: String?,
+            width: Int,
+            height: Int,
+        ): Boolean =
+            height >= 240 &&
+                if (isHd(width, height)) {
+                    mimeType == MimeTypes.VIDEO_H264 || mimeType == MimeTypes.VIDEO_H265 ||
+                        mimeType == MimeTypes.VIDEO_AV1 || mimeType == MimeTypes.VIDEO_MPEG2
+                } else {
+                    width in 3200..4096 && height <= 2160 &&
+                        (
+                            mimeType == MimeTypes.VIDEO_H265 || mimeType == MimeTypes.VIDEO_H264 ||
+                                mimeType == MimeTypes.VIDEO_DOLBY_VISION
+                        )
+                }
+
+        // Without the deinterlacer 1080p color is centered between two lines, which is wrong for types 2 to 5.
+        fun allowed(
+            width: Int,
+            height: Int,
+            location: Int,
+            mode: Int,
+        ): Boolean = if (isHd(width, height)) mode == BYPASS && location !in 2..5 else mode == BYPASS || location in 2..5
     }
 }

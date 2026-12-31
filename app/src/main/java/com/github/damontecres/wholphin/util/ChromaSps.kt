@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package com.github.damontecres.wholphin.util
 
+import androidx.annotation.OptIn
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.ObuParser
 import java.nio.ByteBuffer
 
-/** Only progressive 4:2:0 SPSs. Read the VUI before decode, never infer it from HDR or gamut. */
+/** Only progressive 4:2:0 streams. Read the header before decode, never infer it from HDR or gamut. */
+@OptIn(UnstableApi::class)
 internal object ChromaSps {
     const val UNSPECIFIED = 255
 
@@ -11,7 +16,7 @@ internal object ChromaSps {
         input: ByteBuffer?,
         offset: Int,
         size: Int,
-        hevc: Boolean,
+        mimeType: String?,
     ): Int? {
         val buffer = input?.duplicate() ?: return null
         if (offset < 0 || size <= 0 || offset > buffer.capacity() - size) return null
@@ -19,7 +24,51 @@ internal object ChromaSps {
         buffer.position(offset)
         val prefix = ByteArray(minOf(size, 65536))
         buffer.get(prefix)
-        return read(listOf(prefix), hevc)
+        return read(listOf(prefix), mimeType)
+    }
+
+    /** The chroma location type as AVC and HEVC number it, or null for a stream to leave alone. */
+    fun read(
+        data: List<ByteArray>,
+        mimeType: String?,
+    ): Int? =
+        when (mimeType) {
+            MimeTypes.VIDEO_AV1 -> av1(data)
+            MimeTypes.VIDEO_MPEG2 -> mpeg2(data)
+            else -> read(data, mimeType != MimeTypes.VIDEO_H264)
+        }
+
+    // The sequence header in the stream: Media3 drops the container's copy before it creates the decoder.
+    // AV1 has no interlaced coding.
+    private fun av1(data: List<ByteArray>): Int? =
+        runCatching {
+            data
+                .flatMap { ObuParser.split(ByteBuffer.wrap(it)) }
+                .firstOrNull { it.type == ObuParser.OBU_SEQUENCE_HEADER }
+                ?.let { ObuParser.SequenceHeader.parse(it) }
+                ?.takeIf { it.subsamplingX && it.subsamplingY && !it.twelveBit }
+                ?.let {
+                    when (it.chromaSamplePosition) {
+                        0 -> UNSPECIFIED
+                        1 -> 0
+                        2 -> 2
+                        else -> null
+                    }
+                }
+        }.getOrNull()
+
+    // The sequence extension follows the first sequence header. MPEG-2 has a single place for color, the one of type 0.
+    private fun mpeg2(data: List<ByteArray>): Int? {
+        for (b in data) {
+            for (i in 0..b.size - 6) {
+                if (b[i].toInt() == 0 && b[i + 1].toInt() == 0 && b[i + 2].toInt() == 1 && b[i + 3].toInt() and 255 == 0xB5 &&
+                    b[i + 4].toInt() and 0xF0 == 0x10
+                ) {
+                    return if (b[i + 5].toInt() and 0x0E == 0x0A) 0 else null // progressive_sequence and 4:2:0
+                }
+            }
+        }
+        return null
     }
 
     fun read(
