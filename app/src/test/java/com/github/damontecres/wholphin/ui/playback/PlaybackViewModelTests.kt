@@ -53,6 +53,7 @@ import io.mockk.verify
 import io.mockk.verifyOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -211,7 +212,7 @@ class PlaybackViewModelTests {
                 any<SeriesTrackChoiceType>(),
             )
         } returns emptyList()
-        coEvery { mockPlayerFactory.createVideoPlayer(any(), any(), any()) } returns
+        coEvery { mockPlayerFactory.createVideoPlayer(any(), any(), any(), any()) } returns
             PlayerCreation(mockPlayer)
         every { mockPlayerFactory.createMediaSession(any()) } returns mockk(relaxed = true)
 
@@ -333,6 +334,35 @@ class PlaybackViewModelTests {
                     playSessionId = playSessionId,
                 )
             }
+        }
+
+    @Test
+    fun `Only a transcode is not the original video`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
+            every { mockApi.createUrl(any()) } returns videoStreamUrl
+            val original = slot<StateFlow<Boolean>>()
+            coEvery { mockPlayerFactory.createVideoPlayer(any(), any(), any(), capture(original)) } returns
+                PlayerCreation(mockPlayer)
+            // Known by the time the player gets the video
+            val seen = mutableListOf<Boolean>()
+            every { mockPlayer.setMediaItem(any(), any<Long>()) } answers { seen += original.captured.value }
+
+            for ((directPlay, directStream) in listOf(true to false, false to true, false to false)) {
+                val source =
+                    mediaSource.copy(
+                        supportsDirectPlay = directPlay,
+                        supportsDirectStream = directStream,
+                        supportsTranscoding = true,
+                        transcodingUrl = "/videos/master.m3u8",
+                    )
+                coEvery { mockMediaInfoApi.getPostedPlaybackInfo(any(), any()) } returns
+                    successResponse(PlaybackInfoResponse(mediaSources = listOf(source), playSessionId = playSessionId))
+                createViewModel(Destination.Playback(movie.id, 0L))
+            }
+
+            Assert.assertEquals(listOf(true, true, false), seen)
         }
 
     @Test

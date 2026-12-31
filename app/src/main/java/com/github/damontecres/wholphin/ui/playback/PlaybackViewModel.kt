@@ -279,15 +279,17 @@ class PlaybackViewModel
                 }
 
                 val nativeP7Track = MutableStateFlow<NativeP7Track?>(null)
+                val originalVideo = MutableStateFlow(false)
                 val playerCreation =
                     playerFactory.createVideoPlayer(
                         playerBackend,
                         preferences.appPreferences,
                         nativeP7Track,
+                        originalVideo,
                     )
                 this.player = playerCreation.player
                 currentPlayer.update {
-                    PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler, nativeP7Track)
+                    PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler, nativeP7Track, originalVideo)
                 }
                 configurePlayer()
             }
@@ -907,6 +909,7 @@ class PlaybackViewModel
                                 currentPlayback = playback,
                             )
                         }
+                        currentPlayer.value?.originalVideo?.value = transcodeType != PlayMethod.TRANSCODE
                         player.setMediaItem(
                             mediaItem,
                             positionMs,

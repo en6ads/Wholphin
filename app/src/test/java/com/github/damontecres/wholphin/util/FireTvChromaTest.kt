@@ -65,6 +65,30 @@ class FireTvChromaTest {
         }
     }
 
+    @Test
+    fun asksToSwitchOffTheColorFilterOnlyForOriginal4k() {
+        for (location in listOf(0, 1, 2, 3, 4, 5, ChromaSps.UNSPECIFIED)) {
+            // HDR10 and SDR, Dolby Vision, profile 7 with its second layer
+            assertEquals(listOf(18, 2), FireTvChroma.modes(3840, 2160, location, 2, true))
+            assertEquals(if (location in 2..5) listOf(16, 0) else listOf(16), FireTvChroma.modes(3840, 2160, location, 0, true))
+            assertEquals(if (location in 2..5) listOf(20, 4) else listOf(16), FireTvChroma.modes(3840, 1600, location, 4, true))
+            // Compressed again by the server, and 1080p: as before
+            assertEquals(listOf(2), FireTvChroma.modes(3840, 2160, location, 2, false))
+            assertEquals(if (location in 2..5) listOf(0) else emptyList(), FireTvChroma.modes(3840, 2160, location, 0, false))
+            assertEquals(if (location in 2..5) emptyList() else listOf(2), FireTvChroma.modes(1920, 1080, location, 2, true))
+        }
+        // Without a known color position only the filter is left to ask for
+        assertEquals(listOf(16), FireTvChroma.modes(3840, 2160, null, 2, true))
+        assertEquals(emptyList<Int>(), FireTvChroma.modes(3840, 2160, null, 2, false))
+        assertEquals(emptyList<Int>(), FireTvChroma.modes(1920, 1080, null, 2, true))
+    }
+
+    @Test
+    fun writesTheRequest() {
+        assertEquals(listOf(1, 2, 18, 0, 0x00, 0x0F, 0x70, 0x08), FireTvChroma.request(3840, 2160, 2, 18).map { it.toInt() })
+        assertEquals(listOf(1, -1, 16, 0, 0x00, 0x0F, 0x40, 0x06), FireTvChroma.request(3840, 1600, null, 16).map { it.toInt() })
+    }
+
     // x264, 1920x1080: progressive, and the same video coded as interlaced.
     @Test
     fun readsProgressive1080pAndRefusesInterlaced() {

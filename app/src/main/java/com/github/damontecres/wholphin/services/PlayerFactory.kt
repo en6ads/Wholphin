@@ -82,6 +82,7 @@ import io.github.peerless2012.ass.media.factory.AssRenderersFactory
 import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import timber.log.Timber
@@ -108,6 +109,7 @@ class PlayerFactory
             backend: PlayerBackend,
             appPreferences: AppPreferences,
             nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
+            originalVideo: StateFlow<Boolean> = MutableStateFlow(false),
         ): PlayerCreation {
             val prefs = appPreferences.playbackPreferences
             withContext(WholphinDispatchers.Main) {
@@ -181,6 +183,7 @@ class PlayerFactory
                                 nativeP7Track,
                                 mvc3d,
                                 trueHdMatPacking,
+                                originalVideo,
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -376,6 +379,7 @@ class WholphinRenderersFactory(
     private val nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
     private val mvc3d: Boolean = false,
     private val trueHdMatPacking: Boolean = false,
+    private val originalVideo: StateFlow<Boolean> = MutableStateFlow(false),
 ) : DefaultRenderersFactory(context) {
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
         val delegate = super.getCodecAdapterFactory()
@@ -489,7 +493,7 @@ class WholphinRenderersFactory(
             MediaCodecVideoRenderer
                 .Builder(context)
                 .setCodecAdapterFactory(
-                    FireTvChroma(FireTvFelCodecAdapterFactory(videoCodecAdapterFactory, nativeP7Track)).let {
+                    FireTvChroma(FireTvFelCodecAdapterFactory(videoCodecAdapterFactory, nativeP7Track)) { originalVideo.value }.let {
                         if (mvc3d) Mvc3dCodecAdapterFactory(context, it) else it
                     },
                 ).setMediaCodecSelector(mediaCodecSelector)
