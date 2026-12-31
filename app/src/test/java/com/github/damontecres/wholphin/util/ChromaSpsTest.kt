@@ -56,6 +56,9 @@ class ChromaSpsTest {
         assertEquals(0, av1("12000a0b00000042abbfc3776be509328fad"))
         assertEquals(2, av1("12000a0b00000042abbfc371abe61132bfb0"))
         assertEquals(2, av1("12000a0b00000042abbfc3776be511328fad"))
+        // libaom, 3840x2160 HDR10, 10 bits: as encoded, and with the position set to top left by av1_metadata
+        assertEquals(ChromaSps.UNSPECIFIED, av1("12000a0f00000062efbfe1bdcaf850910090403280c34114003a505000"))
+        assertEquals(2, av1("12000a0f00000062efbfe1bdcaf850910094403280c34114003a505000"))
     }
 
     @Test

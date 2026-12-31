@@ -12,6 +12,6 @@ Turning a bypass on enables it. Leaving it off keeps normal Fire OS processing.
 
 ## Which videos qualify?
 
-The 4K corrections apply to unencrypted, progressive 4K 4:2:0 AVC and HEVC streams, the 1080p one to progressive H.264, HEVC, AV1 and MPEG-2, where the module leaves 10-bit HEVC as it is. All leave interlaced video alone. If the module lacks the chroma helper, playback continues normally.
+The 4K corrections apply to unencrypted, progressive 4K 4:2:0 AVC, HEVC and AV1 streams, the 1080p one to progressive H.264, HEVC, AV1 and MPEG-2, where the module leaves 10-bit HEVC as it is. All leave interlaced video alone. If the module lacks the chroma helper, playback continues normally.
 
 See the [Fire TV AV chroma guide](https://signde.github.io/firetv-passthrough/video/chroma/) for firmware requirements and supported players.
