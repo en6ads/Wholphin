@@ -140,7 +140,7 @@ internal class FireTvChroma(
                     width in 3200..4096 && height <= 2160 &&
                         (
                             mimeType == MimeTypes.VIDEO_H265 || mimeType == MimeTypes.VIDEO_H264 ||
-                                mimeType == MimeTypes.VIDEO_DOLBY_VISION
+                                mimeType == MimeTypes.VIDEO_AV1 || mimeType == MimeTypes.VIDEO_DOLBY_VISION
                         )
                 }
 

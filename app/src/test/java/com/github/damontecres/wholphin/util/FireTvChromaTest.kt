@@ -39,15 +39,16 @@ class FireTvChromaTest {
     }
 
     @Test
-    fun keeps4kAsItWas() {
-        for (type in listOf(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264, MimeTypes.VIDEO_DOLBY_VISION)) {
+    fun asksFor4k() {
+        for (type in listOf(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264, MimeTypes.VIDEO_AV1, MimeTypes.VIDEO_DOLBY_VISION)) {
             for ((width, height) in listOf(3840 to 2160, 3840 to 1600, 3200 to 240, 4096 to 2160)) {
                 assertEquals(true, FireTvChroma.inScope(type, width, height))
             }
             assertEquals(false, FireTvChroma.inScope(type, 3840, 2162))
         }
-        assertEquals(false, FireTvChroma.inScope(MimeTypes.VIDEO_AV1, 3840, 2160))
-        assertEquals(false, FireTvChroma.inScope(MimeTypes.VIDEO_MPEG2, 3840, 2160))
+        for (other in listOf(MimeTypes.VIDEO_MPEG2, MimeTypes.VIDEO_VP9, null)) {
+            assertEquals("$other", false, FireTvChroma.inScope(other, 3840, 2160))
+        }
         for (location in listOf(0, 1, 2, 3, 4, 5, ChromaSps.UNSPECIFIED)) {
             assertEquals(true, FireTvChroma.allowed(3840, 2160, location, 2))
             assertEquals(location in 2..5, FireTvChroma.allowed(3840, 2160, location, 0))
