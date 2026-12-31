@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package com.github.damontecres.wholphin.util
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -28,6 +29,9 @@ object ChromaHeight {
     /** With fewer, the first pictures of a film can agree by chance: stopping at 8 gave three times as many wrong answers. */
     const val LEAST_PICTURES = 16
 
+    /** Closer than this, two pictures are the same one. The closest two of a film were 0.0025 apart (23,286 pictures, 451 films). */
+    private const val REPEATED = 0.001
+
     enum class Place { UPPER_LINE, MIDDLE }
 
     data class Height(
@@ -43,6 +47,18 @@ object ChromaHeight {
         val without = curves.map { curve -> lowest(DoubleArray(HEIGHTS) { sum[it] - curve[it] }) }
         val mean = without.average()
         return Height(lowest(sum), sqrt((n - 1.0) / n * without.sumOf { (it - mean) * (it - mean) }))
+    }
+
+    /**
+     * Whether this picture was already looked at, as in a loop, a still or a very short video. Counted again it would
+     * make a result look certain that rests on a single picture.
+     */
+    fun isRepeated(
+        curve: FloatArray,
+        curves: List<FloatArray>,
+    ): Boolean {
+        val limit = REPEATED * curve.maxOf { abs(it) }
+        return curves.any { other -> curve.indices.all { abs(curve[it] - other[it]) <= limit } }
     }
 
     /** Where the color sits, or null while that is not certain. */

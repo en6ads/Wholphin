@@ -161,8 +161,9 @@ class ChromaHeightService
             val done get() = place != null || taken >= MOST_PICTURES || (curves.isEmpty() && taken >= ChromaHeight.LEAST_PICTURES)
 
             fun with(curve: FloatArray?): Record {
-                val all = if (curve == null) curves else curves + curve
-                return Record(taken + 1, all, if (curve == null) place else ChromaHeight.place(all))
+                if (curve == null || ChromaHeight.isRepeated(curve, curves)) return Record(taken + 1, curves, place)
+                val all = curves + curve
+                return Record(taken + 1, all, ChromaHeight.place(all))
             }
 
             override fun toString(): String {
@@ -189,7 +190,7 @@ class ChromaHeightService
 
         companion object {
             /** Counts up when the measuring changes, so that everything is measured again. */
-            private const val VERSION = 1
+            private const val VERSION = 2
 
             /** Of the films that are not certain after 32 pictures, half are after 48 and three quarters after 96. */
             const val MOST_PICTURES = 96

@@ -15,7 +15,7 @@ import kotlin.random.Random
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [30])
 class ChromaHeightTest {
-    /** Pictures of a film whose color sits at [lines], each of them off by up to [spread]. */
+    /** Pictures of a film whose color sits at [lines], each of them off by up to [spread] and with more or less color. */
     private fun film(
         lines: Double,
         spread: Double,
@@ -23,7 +23,8 @@ class ChromaHeightTest {
         random: Random = Random(1),
     ) = List(pictures) {
         val own = lines + random.nextDouble(-spread, spread)
-        FloatArray(ChromaHeight.HEIGHTS) { i -> (1 + (-1.5 + 0.25 * i - own).let { it * it }).toFloat() }
+        val strength = random.nextDouble(0.5, 2.0)
+        FloatArray(ChromaHeight.HEIGHTS) { i -> (strength * (1 + (-1.5 + 0.25 * i - own).let { it * it })).toFloat() }
     }
 
     @Test
@@ -103,6 +104,38 @@ class ChromaHeightTest {
     }
 
     @Test
+    fun theSamePictureAgainMakesNothingCertain() {
+        // A loop has a few pictures that come back exactly, a still is encoded a little differently every time.
+        val loop = film(0.6, 0.01, 3)
+        val still = film(0.6, 1e-9, 1).single()
+        val random = Random(3)
+        val videos =
+            mapOf<String, (Int) -> FloatArray>(
+                "loop" to { loop[it % 3] },
+                "still" to { FloatArray(still.size) { i -> still[i] * (1 + random.nextDouble(-0.0004, 0.0004)).toFloat() } },
+            )
+        for ((name, picture) in videos) {
+            var record = ChromaHeightService.Record()
+            var n = 0
+            // Also after the app was closed in between: every picture is compared with the stored ones.
+            while (!record.done) record = checkNotNull(ChromaHeightService.Record.parse(record.with(picture(n++)).toString()))
+            assertNull(name, record.place)
+            assertEquals(name, ChromaHeightService.MOST_PICTURES, record.taken)
+        }
+
+        // Between other pictures a repeated one changes nothing.
+        val pictures = film(0.5, 0.01, ChromaHeight.LEAST_PICTURES)
+        var record = ChromaHeightService.Record()
+        for (curve in pictures) {
+            assertEquals(false, record.done)
+            record = record.with(curve)
+            if (!record.done) record = record.with(curve)
+        }
+        assertEquals(ChromaHeight.Place.MIDDLE, record.place)
+        assertEquals(2 * ChromaHeight.LEAST_PICTURES - 1, record.taken)
+    }
+
+    @Test
     fun aBlackAndWhiteFilmIsGivenUpEarly() {
         fun afterMisses(start: ChromaHeightService.Record) =
             (1 until ChromaHeight.LEAST_PICTURES).fold(start) { record, _ -> record.with(null) }
@@ -121,7 +154,7 @@ class ChromaHeightTest {
 
     @Test
     fun damagedAndOlderRecordsAreIgnored() {
-        for (text in listOf("", "1", "0;8;MIDDLE;", "1;8;ELSEWHERE;", "1;x;;", "1;8;;AAAA")) {
+        for (text in listOf("", "2", "1;8;MIDDLE;", "2;8;ELSEWHERE;", "2;x;;", "2;8;;AAAA")) {
             assertNull(text, ChromaHeightService.Record.parse(text))
         }
     }
