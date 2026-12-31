@@ -2,10 +2,14 @@
 
 package com.github.damontecres.wholphin.util
 
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.audio.AudioOutputProvider
@@ -13,6 +17,7 @@ import timber.log.Timber
 
 internal class CubeAudioOutputProvider(
     private val delegate: AudioOutputProvider,
+    private val usbDacConnected: () -> Boolean = { false },
 ) : AudioOutputProvider by delegate {
     private var flushingForSeek = false
     private var savedOutput: AudioOutput? = null
@@ -41,6 +46,17 @@ internal class CubeAudioOutputProvider(
         releaseSavedOutput()
         delegate.release()
     }
+
+    /**
+     * Only PCM while a USB DAC is connected, so that the player decodes everything else. Fire OS plays all sound on the
+     * DAC then, but on Android 9 Media3 still goes by what the HDMI display takes, and Fire OS refuses the bitstream.
+     */
+    override fun getFormatSupport(formatConfig: AudioOutputProvider.FormatConfig): AudioOutputProvider.FormatSupport =
+        if (formatConfig.format.sampleMimeType != MimeTypes.AUDIO_RAW && usbDacConnected()) {
+            AudioOutputProvider.FormatSupport.UNSUPPORTED
+        } else {
+            delegate.getFormatSupport(formatConfig)
+        }
 
     override fun getAudioOutput(config: AudioOutputProvider.OutputConfig): AudioOutput {
         val previous = savedOutput
@@ -117,3 +133,12 @@ internal class CubeAudioOutputProvider(
             }
         }
 }
+
+/** Whether a USB sound device with an output is connected. A USB microphone or webcam has none. */
+internal fun isUsbDacConnected(context: Context): Boolean =
+    (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+        .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        .any {
+            it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+        }
