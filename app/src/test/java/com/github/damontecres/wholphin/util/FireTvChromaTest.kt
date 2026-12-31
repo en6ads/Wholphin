@@ -57,6 +57,43 @@ class FireTvChromaTest {
     }
 
     @Test
+    fun aMeasuredPlaceReplacesOnlyTheTypesThatDifferInHeight() {
+        for (declared in listOf(0, 2, ChromaSps.UNSPECIFIED)) {
+            assertEquals(declared, ChromaHeight.location(declared, null))
+            assertEquals(0, ChromaHeight.location(declared, ChromaHeight.Place.MIDDLE))
+            assertEquals(2, ChromaHeight.location(declared, ChromaHeight.Place.UPPER_LINE))
+        }
+        for (declared in listOf(1, 3, 4, 5, null)) {
+            for (place in ChromaHeight.Place.entries) assertEquals(declared, ChromaHeight.location(declared, place))
+        }
+    }
+
+    @Test
+    fun av1IsTrustedOnTheUpperLineOnly() {
+        for (type in listOf(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_AV1)) {
+            val middle = if (type == MimeTypes.VIDEO_AV1) null else ChromaHeight.Place.MIDDLE
+            assertEquals(middle, FireTvChroma.trusted(ChromaHeight.Place.MIDDLE, type))
+            assertEquals(ChromaHeight.Place.UPPER_LINE, FireTvChroma.trusted(ChromaHeight.Place.UPPER_LINE, type))
+            assertNull(FireTvChroma.trusted(null, type))
+        }
+    }
+
+    @Test
+    fun aMeasuredPlaceCountsAt4kOnly() {
+        for (place in ChromaHeight.Place.entries) {
+            for (declared in listOf(0, 2)) {
+                assertEquals(declared, FireTvChroma.location(1920, 1080, declared, place))
+                assertEquals(ChromaHeight.location(declared, place), FireTvChroma.location(3840, 2160, declared, place))
+            }
+        }
+        // A film that says "top-left" but was measured in the middle needs no correction, only the bypass
+        val location = FireTvChroma.location(3840, 1600, 2, ChromaHeight.Place.MIDDLE)
+        assertEquals(listOf(18, 2), FireTvChroma.modes(3840, 1600, location, 2) { true })
+        assertEquals(listOf(16), FireTvChroma.modes(3840, 1600, location, 0) { true })
+        assertEquals(emptyList<Int>(), FireTvChroma.modes(3840, 1600, location, 4) { false })
+    }
+
+    @Test
     fun skipsTheDeinterlacerAt1080pOnlyForCenteredColor() {
         for (location in listOf(0, 1, 2, 3, 4, 5, ChromaSps.UNSPECIFIED)) {
             assertEquals("$location", location !in 2..5, FireTvChroma.allowed(1920, 1080, location, 2))

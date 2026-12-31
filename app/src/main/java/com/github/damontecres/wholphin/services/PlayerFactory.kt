@@ -47,6 +47,7 @@ import com.github.damontecres.wholphin.preferences.get
 import com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient
 import com.github.damontecres.wholphin.util.BitstreamFilter
 import com.github.damontecres.wholphin.util.BitstreamFilteringCodecAdapterFactory
+import com.github.damontecres.wholphin.util.ChromaHeight
 import com.github.damontecres.wholphin.util.CubeAudioOutputProvider
 import com.github.damontecres.wholphin.util.CubeAudioTrackBufferSizeProvider
 import com.github.damontecres.wholphin.util.DolbyVisionProfile7Conversion
@@ -110,6 +111,7 @@ class PlayerFactory
             appPreferences: AppPreferences,
             nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
             originalVideo: StateFlow<() -> Boolean> = MutableStateFlow({ false }),
+            measuredChroma: StateFlow<() -> ChromaHeight.Place?> = MutableStateFlow({ null }),
         ): PlayerCreation {
             val prefs = appPreferences.playbackPreferences
             withContext(WholphinDispatchers.Main) {
@@ -184,6 +186,7 @@ class PlayerFactory
                                 mvc3d,
                                 trueHdMatPacking,
                                 originalVideo,
+                                measuredChroma,
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -380,6 +383,7 @@ class WholphinRenderersFactory(
     private val mvc3d: Boolean = false,
     private val trueHdMatPacking: Boolean = false,
     private val originalVideo: StateFlow<() -> Boolean> = MutableStateFlow({ false }),
+    private val measuredChroma: StateFlow<() -> ChromaHeight.Place?> = MutableStateFlow({ null }),
 ) : DefaultRenderersFactory(context) {
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
         val delegate = super.getCodecAdapterFactory()
@@ -493,7 +497,11 @@ class WholphinRenderersFactory(
             MediaCodecVideoRenderer
                 .Builder(context)
                 .setCodecAdapterFactory(
-                    FireTvChroma(FireTvFelCodecAdapterFactory(videoCodecAdapterFactory, nativeP7Track)) { originalVideo.value() }.let {
+                    FireTvChroma(
+                        FireTvFelCodecAdapterFactory(videoCodecAdapterFactory, nativeP7Track),
+                        { originalVideo.value() },
+                        { measuredChroma.value() },
+                    ).let {
                         if (mvc3d) Mvc3dCodecAdapterFactory(context, it) else it
                     },
                 ).setMediaCodecSelector(mediaCodecSelector)

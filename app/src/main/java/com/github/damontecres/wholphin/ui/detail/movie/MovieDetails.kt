@@ -86,8 +86,8 @@ fun MovieDetails(
 ) {
     val context = LocalContext.current
     LifecycleResumeEffect(Unit) {
-        viewModel.init()
-        onPauseOrDispose { }
+        viewModel.resume()
+        onPauseOrDispose { viewModel.pause() }
     }
     val state by viewModel.state.collectAsState()
 

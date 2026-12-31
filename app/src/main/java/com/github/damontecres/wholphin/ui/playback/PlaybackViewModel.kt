@@ -49,6 +49,7 @@ import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.preferences.enabled
 import com.github.damontecres.wholphin.preferences.updateExperimentalPreferences
+import com.github.damontecres.wholphin.services.ChromaHeightService
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
@@ -72,6 +73,7 @@ import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.
 import com.github.damontecres.wholphin.ui.seekBack
 import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
+import com.github.damontecres.wholphin.util.ChromaHeight
 import com.github.damontecres.wholphin.util.DolbyVisionProfile7Conversion
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.FireTvFel
@@ -172,6 +174,7 @@ class PlaybackViewModel
         private val imageUrlService: ImageUrlService,
         private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
+        private val chromaHeightService: ChromaHeightService,
         @Assisted private val destination: Destination,
     ) : ViewModel(),
         Player.Listener,
@@ -281,16 +284,25 @@ class PlaybackViewModel
 
                 val nativeP7Track = MutableStateFlow<NativeP7Track?>(null)
                 val originalVideo = MutableStateFlow<() -> Boolean>({ false })
+                val measuredChroma = MutableStateFlow<() -> ChromaHeight.Place?>({ null })
                 val playerCreation =
                     playerFactory.createVideoPlayer(
                         playerBackend,
                         preferences.appPreferences,
                         nativeP7Track,
                         originalVideo,
+                        measuredChroma,
                     )
                 this.player = playerCreation.player
                 currentPlayer.update {
-                    PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler, nativeP7Track, originalVideo)
+                    PlayerInstance(
+                        playerCreation.player,
+                        playerBackend,
+                        playerCreation.assHandler,
+                        nativeP7Track,
+                        originalVideo,
+                        measuredChroma,
+                    )
                 }
                 configurePlayer()
             }
@@ -913,6 +925,8 @@ class PlaybackViewModel
                         // The same for the whole playback: a seek starts the server again with the same URL
                         val originalVideo by lazy { transcodeType != PlayMethod.TRANSCODE || serverCopiesVideo(mediaUrl) }
                         currentPlayer.value?.originalVideo?.value = { originalVideo }
+                        val measured = chromaHeightService.place(source, preferences.appPreferences)
+                        currentPlayer.value?.measuredChroma?.value = { measured?.takeIf { originalVideo } }
                         player.setMediaItem(
                             mediaItem,
                             positionMs,

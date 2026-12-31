@@ -19,6 +19,7 @@ In **Advanced Settings**, scroll to **More**, turn on **Experimental settings**,
 - [Pack TrueHD in the app](../audio/truehd.md) can help with brief audio cuts at scene joins.
 - [Blu-ray 3D (MVC) frame packing](../video/bluray.md#blu-ray-3d) requires a 3D display and the corresponding module helper.
 - [Sharper image subtitles](../video/subtitles.md) draws PGS subtitles at 4K on compatible builds.
+- [Measure 4K color position](../video/chroma.md#films-with-the-wrong-position-in-the-file) corrects 4K films whose file gives the wrong one, on compatible builds.
 
 ## Settings in Fire TV AV
 

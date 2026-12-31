@@ -14,6 +14,7 @@ import com.github.damontecres.wholphin.data.model.ItemPlayback
 import com.github.damontecres.wholphin.data.model.Person
 import com.github.damontecres.wholphin.data.model.Trailer
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.ChromaHeightService
 import com.github.damontecres.wholphin.services.ExtrasService
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.MediaManagementService
@@ -70,6 +71,7 @@ class MovieViewModel
         private val userPreferencesService: UserPreferencesService,
         private val backdropService: BackdropService,
         private val mediaManagementService: MediaManagementService,
+        private val chromaHeightService: ChromaHeightService,
         @Assisted val itemId: UUID,
     ) : ViewModel() {
         @AssistedFactory
@@ -99,6 +101,15 @@ class MovieViewModel
             return item
         }
 
+        fun resume() {
+            chromaHeightService.open(itemId)
+            init()
+        }
+
+        fun pause() {
+            chromaHeightService.close(itemId)
+        }
+
         fun init(): Job =
             viewModelScope.launchDefault {
                 val movie =
@@ -126,6 +137,7 @@ class MovieViewModel
                     )
                 }
                 backdropService.submit(movie)
+                chosenStreams?.let { chromaHeightService.measure(itemId, it.source) }
                 viewModelScope.launchIO {
                     trailerService.getLocalTrailers(movie).letNotEmpty { localTrailers ->
                         _state.update {
