@@ -157,7 +157,8 @@ class ChromaHeightService
             val curves: List<FloatArray> = emptyList(),
             val place: ChromaHeight.Place? = null,
         ) {
-            val done get() = taken >= MOST_PICTURES || place != null
+            /** A black and white film has nothing to go by. It shows in the first pictures: not one of them can tell. */
+            val done get() = place != null || taken >= MOST_PICTURES || (curves.isEmpty() && taken >= ChromaHeight.LEAST_PICTURES)
 
             fun with(curve: FloatArray?): Record {
                 val all = if (curve == null) curves else curves + curve
@@ -189,6 +190,8 @@ class ChromaHeightService
         companion object {
             /** Counts up when the measuring changes, so that everything is measured again. */
             private const val VERSION = 1
-            const val MOST_PICTURES = 48
+
+            /** Of the films that are not certain after 32 pictures, half are after 48 and three quarters after 96. */
+            const val MOST_PICTURES = 96
         }
     }

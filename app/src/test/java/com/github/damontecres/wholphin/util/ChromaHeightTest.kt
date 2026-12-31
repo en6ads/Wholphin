@@ -53,9 +53,9 @@ class ChromaHeightTest {
     fun picturesThatDisagreeNeverTurnAFilmAround() {
         val random = Random(7)
         repeat(300) {
-            val upper = film(0.0, 0.6, 48, random)
-            val middle = film(0.5, 0.6, 48, random)
-            for (n in ChromaHeight.LEAST_PICTURES..48) {
+            val upper = film(0.0, 0.6, ChromaHeightService.MOST_PICTURES, random)
+            val middle = film(0.5, 0.6, ChromaHeightService.MOST_PICTURES, random)
+            for (n in ChromaHeight.LEAST_PICTURES..ChromaHeightService.MOST_PICTURES) {
                 assertTrue(ChromaHeight.place(upper.take(n)) != ChromaHeight.Place.MIDDLE)
                 assertTrue(ChromaHeight.place(middle.take(n)) != ChromaHeight.Place.UPPER_LINE)
             }
@@ -64,7 +64,7 @@ class ChromaHeightTest {
 
     @Test
     fun picturesAreSpreadOverTheFilm() {
-        for (n in listOf(8, 16, 48)) {
+        for (n in listOf(8, 16, 48, 96)) {
             val positions = List(n) { ChromaHeight.position(it) }.sorted()
             assertTrue(positions.first() >= 0.07 && positions.last() <= 0.9)
             assertTrue(positions.zipWithNext { a, b -> b - a }.max() < 2.7 * 0.83 / n)
@@ -93,10 +93,30 @@ class ChromaHeightTest {
         assertTrue(read.done && read.curves.isEmpty())
 
         record = ChromaHeightService.Record()
-        repeat(ChromaHeightService.MOST_PICTURES) { record = record.with(null) }
-        val nothing = checkNotNull(ChromaHeightService.Record.parse(record.toString()))
-        assertTrue(nothing.done)
-        assertNull(nothing.place)
+        for (curve in film(0.25, 0.01, ChromaHeightService.MOST_PICTURES)) {
+            assertEquals(false, record.done)
+            record = record.with(curve)
+        }
+        val uncertain = checkNotNull(ChromaHeightService.Record.parse(record.toString()))
+        assertTrue(uncertain.done && uncertain.curves.isEmpty())
+        assertNull(uncertain.place)
+    }
+
+    @Test
+    fun aBlackAndWhiteFilmIsGivenUpEarly() {
+        fun afterMisses(start: ChromaHeightService.Record) =
+            (1 until ChromaHeight.LEAST_PICTURES).fold(start) { record, _ -> record.with(null) }
+
+        val nearly = afterMisses(ChromaHeightService.Record())
+        assertEquals(false, nearly.done)
+        val given = checkNotNull(ChromaHeightService.Record.parse(nearly.with(null).toString()))
+        assertTrue(given.done)
+        assertNull(given.place)
+
+        // One picture with color is enough to go on, also after the app was closed in between.
+        val some = afterMisses(ChromaHeightService.Record().with(film(0.5, 0.01, 1).single()))
+        assertEquals(ChromaHeight.LEAST_PICTURES, some.taken)
+        assertEquals(false, checkNotNull(ChromaHeightService.Record.parse(some.toString())).done)
     }
 
     @Test

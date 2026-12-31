@@ -16,7 +16,8 @@ Some 4K discs say that their color sits on the upper of two lines although it wa
 
 **Measure 4K color position** in Wholphin’s [Experimental settings](../start/settings.md) works it out from the picture. While the page of a 4K HEVC or AV1 film or episode is open, Wholphin reads single pictures from it, compares color with brightness and remembers the result. It needs **Vertical chroma position** in Fire TV AV and defaults to off.
 
-- Most films need 16 to 24 pictures. Until a film is measured, or if its pictures are not clear enough (black and white, heavy grain), the position in the file counts, as without this option.
+- Most films need 16 to 24 pictures, some up to 96. Leaving the page pauses the measuring, the next visit goes on from there.
+- Nothing is corrected on a guess. Until the result is certain, and for films that never get there (black and white, heavy grain), the position in the file counts, as without this option.
 - AV1 films are only ever moved to the upper line. Strong AV1 compression can make an upper line look like the middle, so a middle is not trusted there.
 - Playing never waits for it, and it stops when a film starts. A film that you start without opening its page plays by the file.
 
