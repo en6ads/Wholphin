@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package com.github.damontecres.wholphin.util
+
+import androidx.media3.common.MimeTypes
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class FireTvChromaTest {
+    @Test
+    fun asksFor1080pOnlyWhereTheDeinterlacerMovesColor() {
+        val sizes = listOf(1920 to 1080, 1920 to 1088, 1920 to 800, 1440 to 1080, 1916 to 1036)
+        for ((width, height) in sizes) {
+            for (type in listOf(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_AV1, MimeTypes.VIDEO_MPEG2)) {
+                assertEquals(type, true, FireTvChroma.inScope(type, width, height))
+            }
+            for (other in listOf(MimeTypes.VIDEO_VC1, MimeTypes.VIDEO_VP9, MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_MP4V, null)) {
+                assertEquals("$other", false, FireTvChroma.inScope(other, width, height))
+            }
+        }
+    }
+
+    @Test
+    fun leavesSmallerAndUnknownSizesAlone() {
+        for ((width, height) in listOf(
+            1280 to 720,
+            1280 to 534,
+            720 to 576,
+            2560 to 1440,
+            1920 to 200,
+            -1 to -1,
+            0 to 1080,
+            4098 to 2160,
+        )) {
+            for (type in listOf(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_AV1, MimeTypes.VIDEO_MPEG2)) {
+                assertEquals("$type $width x $height", false, FireTvChroma.inScope(type, width, height))
+            }
+        }
+    }
+
+    @Test
+    fun keeps4kAsItWas() {
+        for (type in listOf(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264, MimeTypes.VIDEO_DOLBY_VISION)) {
+            for ((width, height) in listOf(3840 to 2160, 3840 to 1600, 3200 to 240, 4096 to 2160)) {
+                assertEquals(true, FireTvChroma.inScope(type, width, height))
+            }
+            assertEquals(false, FireTvChroma.inScope(type, 3840, 2162))
+        }
+        assertEquals(false, FireTvChroma.inScope(MimeTypes.VIDEO_AV1, 3840, 2160))
+        assertEquals(false, FireTvChroma.inScope(MimeTypes.VIDEO_MPEG2, 3840, 2160))
+        for (location in listOf(0, 1, 2, 3, 4, 5, ChromaSps.UNSPECIFIED)) {
+            assertEquals(true, FireTvChroma.allowed(3840, 2160, location, 2))
+            assertEquals(location in 2..5, FireTvChroma.allowed(3840, 2160, location, 0))
+            assertEquals(location in 2..5, FireTvChroma.allowed(3840, 2160, location, 4))
+        }
+    }
+
+    @Test
+    fun skipsTheDeinterlacerAt1080pOnlyForCenteredColor() {
+        for (location in listOf(0, 1, 2, 3, 4, 5, ChromaSps.UNSPECIFIED)) {
+            assertEquals("$location", location !in 2..5, FireTvChroma.allowed(1920, 1080, location, 2))
+            assertEquals(false, FireTvChroma.allowed(1920, 1080, location, 0))
+            assertEquals(false, FireTvChroma.allowed(1920, 1080, location, 4))
+        }
+    }
+
+    // x264, 1920x1080: progressive, and the same video coded as interlaced.
+    @Test
+    fun readsProgressive1080pAndRefusesInterlaced() {
+        assertEquals(ChromaSps.UNSPECIFIED, ChromaSps.read(listOf(annexB(PROGRESSIVE)), false))
+        assertNull(ChromaSps.read(listOf(annexB(INTERLACED)), false))
+    }
+
+    // x265, 1920x1080, 8 bits, without a color position.
+    @Test
+    fun reads1080pHevc() {
+        assertEquals(ChromaSps.UNSPECIFIED, ChromaSps.read(listOf(annexB(HEVC)), MimeTypes.VIDEO_H265))
+    }
+
+    private fun annexB(hex: String) = ("00000001" + hex).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private companion object {
+        const val PROGRESSIVE = "6742c028da01e0089f97011000000300100000030300f1832a"
+        const val HEVC = "42010121600000030090000003000003007ba003c08010e5964a924c2e6a0202020800001f480002ee0040"
+        const val INTERLACED = "674d4028f403c0227ef011000003000100000300301f162ea0"
+    }
+}
