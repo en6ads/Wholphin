@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.model.api.HardwareAccelerationType
 import org.jellyfin.sdk.model.api.TranscodeReason
 import org.jellyfin.sdk.model.api.TranscodeReason.AUDIO_CODEC_NOT_SUPPORTED
@@ -109,6 +110,25 @@ class VideoCopyTest {
         runTest {
             assertTrue(isCopied(url(CONTAINER_NOT_SUPPORTED), { throw IOException() }, { info(true, CONTAINER_NOT_SUPPORTED) }))
             assertEquals(2, asked)
+        }
+
+    @Test
+    fun stopsImmediatelyWhenTheServerRejectsTheSessionRequest() =
+        runTest {
+            for (status in listOf(400, 401, 403, 404, 429)) {
+                assertEquals(false, isCopied(url(), { throw InvalidStatusException(status) }, { info(true) }))
+                assertEquals(1, asked)
+                assertEquals(0, currentTime)
+            }
+        }
+
+    @Test
+    fun retriesTransientHttpFailures() =
+        runTest {
+            for (status in listOf(408, 425, 503)) {
+                assertTrue(isCopied(url(), { throw InvalidStatusException(status) }, { info(true) }))
+                assertEquals(2, asked)
+            }
         }
 
     @Test

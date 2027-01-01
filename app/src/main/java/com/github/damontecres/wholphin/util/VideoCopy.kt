@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.model.api.TranscodeReason
 import org.jellyfin.sdk.model.api.TranscodingInfo
 import timber.log.Timber
@@ -27,24 +28,24 @@ internal object VideoCopy {
         if (url.queryParameter("allowVideoStreamCopy") == "false") return false
         val reasons = url.transcodeReasons()
         return withTimeoutOrNull(LIMIT_MS) {
-            var info = ask(transcodingInfo)
-            while (info == null || !info.isFor(reasons)) {
-                delay(RETRY_MS)
-                info = ask(transcodingInfo)
+            var info: TranscodingInfo? = null
+            while (info == null) {
+                try {
+                    info = transcodingInfo()?.takeIf { it.isFor(reasons) }
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Timber.w(ex, "Could not ask the server if it copies the video")
+                    // Only retry timeouts and early requests among 4xx responses. Respect rate limits.
+                    if (ex is InvalidStatusException && ex.status in 400..499 && ex.status != 408 && ex.status != 425) {
+                        return@withTimeoutOrNull false
+                    }
+                }
+                if (info == null) delay(RETRY_MS)
             }
             info.isVideoDirect
         } ?: false
     }
-
-    private suspend fun ask(transcodingInfo: suspend () -> TranscodingInfo?): TranscodingInfo? =
-        try {
-            transcodingInfo()
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Exception) {
-            Timber.w(ex, "Could not ask the server if it copies the video")
-            null
-        }
 
     /**
      * The server keeps one answer per device. For a moment that can still be the one about the playback before, for
