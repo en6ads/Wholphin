@@ -21,9 +21,9 @@ object CubePreference {
 
     val CubeSettings =
         AppDestinationPreference<AppPreferences>(
-            title = R.string.fire_tv_cube,
-            summary = R.string.fire_tv_cube_summary,
-            destination = Destination.Settings(PreferenceScreenOption.FIRE_TV_CUBE),
+            title = R.string.fel_settings,
+            summary = R.string.fel_settings_summary,
+            destination = Destination.Settings(PreferenceScreenOption.FEL),
         )
 
     val TrueHdMatPacking =

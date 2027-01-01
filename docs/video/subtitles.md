@@ -12,7 +12,7 @@ Wholphin corrects the PGS palette automatically. This addresses dim whites, rais
 
 ## Sharper image subtitles
 
-On Cube 3, the normal app layer is 1080p even when HDMI output is 4K. If you see jagged outlines, try **Sharper image subtitles** in the [Fire TV Cube](../start/settings.md#fire-tv-cube) settings. It defaults to off.
+On Cube 3, the normal app layer is 1080p even when HDMI output is 4K. If you see jagged outlines, try **Sharper image subtitles** in [Wholphin FEL settings](../start/settings.md#wholphin-fel-settings). It defaults to off.
 
 Check the output resolution in the [playback overlay](../interface.md#playback-overlay). A 4K file playing at 1080p still uses the normal subtitle view.
 

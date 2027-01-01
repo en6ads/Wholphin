@@ -12,9 +12,9 @@ For a first test, select **ExoPlayer** and play a known file before enabling any
 
 Keep **Convert Dolby Vision Profile 7 to 8.1** off for native FEL. Conversion produces a single-layer stream. Leave compatibility overrides alone while checking whether Jellyfin offers Direct Play.
 
-## Fire TV Cube
+## Wholphin FEL settings
 
-On Cube 3, **Settings → More → Fire TV Cube** holds the options made for that device. All default to off. Enable only the feature you want to test.
+On Cube 3, **Settings → More → Wholphin FEL settings** holds the options made for that device. All default to off. Enable only the feature you want to test.
 
 - [Pack TrueHD in the app](../audio/truehd.md) can help with brief audio cuts at scene joins.
 - [Sharper image subtitles](../video/subtitles.md) draws PGS subtitles at 4K on compatible builds.

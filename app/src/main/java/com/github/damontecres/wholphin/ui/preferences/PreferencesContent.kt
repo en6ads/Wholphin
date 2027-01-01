@@ -168,7 +168,7 @@ fun PreferencesContent(
             PreferenceScreenOption.SKIP_SEGMENTS -> SkipSegmentPreferences
             PreferenceScreenOption.EXPERIMENTAL -> experimentalPreferences
             PreferenceScreenOption.HDR_FORMATS -> HdrFormatPreferences
-            PreferenceScreenOption.FIRE_TV_CUBE -> cubePreferences
+            PreferenceScreenOption.FEL -> cubePreferences
         }
     val screenTitle =
         when (preferenceScreenOption) {
@@ -180,7 +180,7 @@ fun PreferencesContent(
             PreferenceScreenOption.SKIP_SEGMENTS -> R.string.skip_behavior
             PreferenceScreenOption.EXPERIMENTAL -> R.string.experimental_settings
             PreferenceScreenOption.HDR_FORMATS -> R.string.hdr_formats
-            PreferenceScreenOption.FIRE_TV_CUBE -> R.string.fire_tv_cube
+            PreferenceScreenOption.FEL -> R.string.fel_settings
         }
 
     var visible by remember { mutableStateOf(false) }
@@ -816,7 +816,7 @@ fun PreferencesPage(
             PreferenceScreenOption.SKIP_SEGMENTS,
             PreferenceScreenOption.EXPERIMENTAL,
             PreferenceScreenOption.HDR_FORMATS,
-            PreferenceScreenOption.FIRE_TV_CUBE,
+            PreferenceScreenOption.FEL,
             -> {
                 PreferencesContent(
                     initialPreferences,

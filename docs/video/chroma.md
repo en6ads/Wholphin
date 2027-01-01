@@ -14,7 +14,7 @@ Turning a bypass on enables it. Leaving it off keeps normal Fire OS processing.
 
 Some 4K discs say that their color sits on the upper of two lines although it was made for the middle between them. By the file, their color then ends up half a line too high.
 
-**Measure 4K color position** in Wholphin’s [Fire TV Cube](../start/settings.md#fire-tv-cube) settings works it out from the picture. While the page of a 4K HEVC or AV1 film or episode is open, Wholphin reads single pictures from it, compares color with brightness and remembers the result. It needs **Vertical chroma position** in Fire TV AV and defaults to off.
+**Measure 4K color position** in [Wholphin FEL settings](../start/settings.md#wholphin-fel-settings) works it out from the picture. While the page of a 4K HEVC or AV1 film or episode is open, Wholphin reads single pictures from it, compares color with brightness and remembers the result. It needs **Vertical chroma position** in Fire TV AV and defaults to off.
 
 - Most films need 16 to 24 pictures, some up to 96. Leaving the page pauses the measuring, the next visit goes on from there.
 - Nothing is corrected on a guess. Until the result is certain, and for films that never get there (black and white, heavy grain), the position in the file counts, as without this option.
