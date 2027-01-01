@@ -9,6 +9,7 @@ import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.ui.formatBitrate
+import com.github.damontecres.wholphin.util.ChromaHeight
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.NativeP7Track
 import io.github.peerless2012.ass.media.AssHandler
@@ -49,6 +50,8 @@ data class PlayerInstance(
     val nativeP7Track: StateFlow<NativeP7Track?>,
     /** Is the video played as it was stored, not compressed again by the server? Call it when its decoder is made, not earlier */
     val originalVideo: MutableStateFlow<() -> Boolean>,
+    /** What was measured for this film, if it is played as it was stored. Call it when the decoder is made too */
+    val measuredChroma: MutableStateFlow<() -> ChromaHeight.Place?>,
 )
 
 data class MediaSegmentState(

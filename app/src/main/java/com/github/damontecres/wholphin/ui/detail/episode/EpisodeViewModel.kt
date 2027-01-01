@@ -9,6 +9,7 @@ import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.ItemPlayback
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.ChromaHeightService
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -58,6 +59,7 @@ class EpisodeViewModel
         private val userPreferencesService: UserPreferencesService,
         private val backdropService: BackdropService,
         private val mediaManagementService: MediaManagementService,
+        private val chromaHeightService: ChromaHeightService,
         @Assisted val itemId: UUID,
     ) : ViewModel() {
         @AssistedFactory
@@ -98,6 +100,15 @@ class EpisodeViewModel
             }
         }
 
+        fun resume() {
+            chromaHeightService.open(itemId)
+            init()
+        }
+
+        fun pause() {
+            chromaHeightService.close(itemId)
+        }
+
         fun init(): Job =
             viewModelScope.launchIO {
                 try {
@@ -115,6 +126,7 @@ class EpisodeViewModel
                         )
                     }
                     backdropService.submit(item)
+                    chosenStreams?.let { chromaHeightService.measure(itemId, it.source) }
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {

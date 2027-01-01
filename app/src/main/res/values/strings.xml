@@ -418,6 +418,8 @@
     <string name="truehd_mat_packing_summary">TrueHD passthrough is packed by the app, as Kodi does, instead of by Fire OS. Handles seamless branching on discs</string>
     <string name="sharp_image_subtitles">Sharper image subtitles</string>
     <string name="sharp_image_subtitles_summary">Draws PGS subtitles in 4K when the output is 4K</string>
+    <string name="measure_chroma_height">Measure 4K color position</string>
+    <string name="measure_chroma_height_summary">Corrects films with a wrong position in the file. Measures while the film\'s page is open</string>
     <string name="hdr_formats">HDR formats</string>
     <string name="hdr10_override">HDR10</string>
     <string name="hdr10_plus_override">HDR10+</string>

@@ -192,6 +192,7 @@ class AppPreferencesSerializer
                                 mvcUiDepth = ExperimentalPreference.MvcUiDepth.defaultValue.toInt()
                                 truehdMatPacking = ExperimentalPreference.TrueHdMatPacking.defaultValue
                                 sharpImageSubtitles = ExperimentalPreference.SharpImageSubtitles.defaultValue
+                                measureChromaHeight = ExperimentalPreference.MeasureChromaHeight.defaultValue
                             }.build()
                 }.build()
 

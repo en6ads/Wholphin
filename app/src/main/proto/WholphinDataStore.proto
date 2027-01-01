@@ -264,6 +264,9 @@ message ExperimentalPreferences {
   // Cube 3 with a 4K output: image subtitles (PGS) are enlarged by the app and drawn in 4K, on a layer of their own.
   // Off by default
   bool sharp_image_subtitles = 16;
+  // Cube 3 with the 4K chroma position of Fire TV AV: the app measures where the color of a 4K film sits and passes
+  // that on instead of the position in the header. Off by default
+  bool measure_chroma_height = 17;
 }
 
 message AppPreferences {

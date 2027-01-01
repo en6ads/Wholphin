@@ -20,6 +20,7 @@ import java.io.FileDescriptor
 internal class FireTvChroma(
     private val delegate: MediaCodecAdapter.Factory,
     private val originalVideo: () -> Boolean = { false },
+    private val measured: () -> ChromaHeight.Place? = { null },
 ) : MediaCodecAdapter.Factory {
     override fun createAdapter(configuration: MediaCodecAdapter.Configuration): MediaCodecAdapter {
         val f = configuration.format
@@ -28,7 +29,9 @@ internal class FireTvChroma(
         ) {
             return delegate.createAdapter(configuration)
         }
-        val loc = ChromaSps.read(f.initializationData, f.sampleMimeType)
+        // Like the question for the original video, this can take a question to the server: only at 4K
+        val place = if (isHd(f.width, f.height)) null else trusted(measured(), f.sampleMimeType)
+        val loc = location(f.width, f.height, ChromaSps.read(f.initializationData, f.sampleMimeType), place)
         val dv = f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
         val mode =
             when {
@@ -57,7 +60,7 @@ internal class FireTvChroma(
                 if (pending && size > 0) {
                     pending = false
                     val location = runCatching { ChromaSps.inBand(getInputBuffer(index), offset, size, f.sampleMimeType) }.getOrNull()
-                    session = open(f, location, mode)
+                    session = open(f, location(f.width, f.height, location, place), mode)
                 }
                 super.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
             }
@@ -121,6 +124,23 @@ internal class FireTvChroma(
             width: Int,
             height: Int,
         ) = width in 1..1920 && height in 1..1088 && (width > 1280 || height > 720)
+
+        /**
+         * AV1 can predict color from the average brightness of both lines. The stronger the compression, the more that
+         * draws the color of a film made for the upper line to the middle, never the other way. So "middle" says nothing there.
+         */
+        fun trusted(
+            measured: ChromaHeight.Place?,
+            mimeType: String?,
+        ) = measured.takeUnless { it == ChromaHeight.Place.MIDDLE && mimeType == MimeTypes.VIDEO_AV1 }
+
+        /** What was measured counts more than the header, but only 4K is measured. */
+        fun location(
+            width: Int,
+            height: Int,
+            declared: Int?,
+            measured: ChromaHeight.Place?,
+        ): Int? = if (isHd(width, height)) declared else ChromaHeight.location(declared, measured)
 
         // At 1080p the deinterlacer moves the color of uncompressed frames half a line up. The module checks each frame
         // and leaves compressed ones (10-bit HEVC) to the deinterlacer, which is right for them. VP9 is always right,

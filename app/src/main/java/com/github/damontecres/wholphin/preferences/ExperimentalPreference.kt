@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.preferences.PreferenceGroup
 import com.github.damontecres.wholphin.ui.preferences.PreferenceScreenOption
 import com.github.damontecres.wholphin.ui.preferences.PreferenceValidation
+import com.github.damontecres.wholphin.util.ChromaHeightDecoder
 import com.github.damontecres.wholphin.util.Mvc3d
 
 object ExperimentalPreference {
@@ -155,6 +156,17 @@ object ExperimentalPreference {
             },
             summary = R.string.sharp_image_subtitles_summary,
         )
+
+    val MeasureChromaHeight =
+        AppSwitchPreference<AppPreferences>(
+            title = R.string.measure_chroma_height,
+            defaultValue = false,
+            getter = { it.experimentalPreferences.measureChromaHeight },
+            setter = { prefs, value ->
+                prefs.updateExperimentalPreferences { measureChromaHeight = value }
+            },
+            summary = R.string.measure_chroma_height_summary,
+        )
 }
 
 val experimentalPreferences =
@@ -177,6 +189,7 @@ val experimentalPreferences =
                         if (Build.MODEL == "AFTGAZL") {
                             add(ExperimentalPreference.TrueHdMatPacking)
                             add(ExperimentalPreference.SharpImageSubtitles)
+                            if (ChromaHeightDecoder.available()) add(ExperimentalPreference.MeasureChromaHeight)
                         }
                     },
             ),

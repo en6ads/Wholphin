@@ -66,8 +66,8 @@ fun EpisodeDetails(
     playlistViewModel: AddPlaylistViewModel = hiltViewModel(),
 ) {
     LifecycleResumeEffect(Unit) {
-        viewModel.init()
-        onPauseOrDispose { }
+        viewModel.resume()
+        onPauseOrDispose { viewModel.pause() }
     }
     val state by viewModel.state.collectAsState()
 

@@ -28,6 +28,24 @@ parameter set. `FireTvChroma` holds the session across seeks and closes it
 when the decoder is released. A busy or missing chroma device leaves the
 existing FEL path available.
 
+### Measured position
+
+With **Measure 4K color position** on, `ChromaHeightService` reads single key frames of a 4K HEVC or AV1 file while its page is
+open (`KeyFrameReader`), `native/chroma` decodes them in software and compares color with brightness for 17 heights, and
+`ChromaHeight` decides once the result is three times its own uncertainty away from the border between the two places.
+`FireTvChroma` then sends the measured type instead of the one in the header. Only types 0 and 2 and unspecified are
+replaced, and only at 4K. For AV1 a measured middle is ignored: chroma-from-luma prediction averages the brightness of both
+lines, so compression alone can produce it. The video decoder and the module are not involved in measuring.
+
+`scripts/build-firetv-chroma.sh` builds the library with FFmpeg 9.0’s HEVC decoder (LGPL) and dav1d 1.6.0 for AV1 (BSD). It
+needs NDK r28c, CMake, Meson, Ninja and Git. Without the library the option is not shown. The measuring part has a test of its own:
+
+```sh
+cd native/chroma/tests
+cc -O2 -fsanitize=address,undefined -I.. chroma_height_test.c ../chroma_height.c -lm -o /tmp/chroma-height-test
+/tmp/chroma-height-test
+```
+
 ## Decoder startup
 
 When the Cube 3 FEL interface is available, `FireTvVideoRenderer` asks Media3
@@ -92,6 +110,7 @@ gitignored output but does not build them:
 ```sh
 ./scripts/build-firetv-fel.sh
 bash scripts/build-firetv-mvc3d.sh
+bash scripts/build-firetv-chroma.sh
 ./gradlew :app:assembleFiretvRelease
 ```
 

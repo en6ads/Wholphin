@@ -19,6 +19,7 @@ import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.preferences.updatePlaybackPreferences
+import com.github.damontecres.wholphin.services.ChromaHeightService
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
@@ -40,6 +41,7 @@ import com.github.damontecres.wholphin.test.playlist
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.successQueryResult
 import com.github.damontecres.wholphin.ui.successResponse
+import com.github.damontecres.wholphin.util.ChromaHeight
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
@@ -115,6 +117,7 @@ class PlaybackViewModelTests {
     private val mockImageUrlService = mockk<ImageUrlService>(relaxed = true)
     private val mockScreensaverService = mockk<ScreensaverService>(relaxed = true)
     private val mockMusicService = mockk<MusicService>(relaxed = true)
+    private val mockChromaHeightService = mockk<ChromaHeightService> { every { place(any(), any()) } returns null }
 
     private val mockLibraryApi = mockk<LibraryApi>()
     private val mockMediaInfoApi = mockk<MediaInfoApi>()
@@ -142,6 +145,7 @@ class PlaybackViewModelTests {
             imageUrlService = mockImageUrlService,
             screensaverService = mockScreensaverService,
             musicService = mockMusicService,
+            chromaHeightService = mockChromaHeightService,
             destination = destination,
         )
 
@@ -220,7 +224,7 @@ class PlaybackViewModelTests {
                 any<SeriesTrackChoiceType>(),
             )
         } returns emptyList()
-        coEvery { mockPlayerFactory.createVideoPlayer(any(), any(), any(), any()) } returns
+        coEvery { mockPlayerFactory.createVideoPlayer(any(), any(), any(), any(), any()) } returns
             PlayerCreation(mockPlayer)
         every { mockPlayerFactory.createMediaSession(any()) } returns mockk(relaxed = true)
 
@@ -352,7 +356,7 @@ class PlaybackViewModelTests {
             every { mockApi.sessionApi } returns mockSessionApi
             every { mockApi.createUrl(any()) } answers { "http://localhost:8096" + firstArg<String>() }
             val original = slot<StateFlow<() -> Boolean>>()
-            coEvery { mockPlayerFactory.createVideoPlayer(any(), any(), any(), capture(original)) } returns
+            coEvery { mockPlayerFactory.createVideoPlayer(any(), any(), any(), capture(original), any()) } returns
                 PlayerCreation(mockPlayer)
             // What the player can ask by the time it gets the video
             val videos = mutableListOf<() -> Boolean>()
@@ -398,6 +402,55 @@ class PlaybackViewModelTests {
                     hardwareAccelerationType = HardwareAccelerationType.NONE,
                     transcodeReasons = listOf(TranscodeReason.AUDIO_CODEC_NOT_SUPPORTED),
                 )
+        }
+
+    @Test
+    fun `The player knows the measured color position of the original video only`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
+            every { mockApi.sessionApi } returns mockSessionApi
+            every { mockApi.createUrl(any()) } answers { "http://localhost:8096" + firstArg<String>() }
+            val measured = slot<StateFlow<() -> ChromaHeight.Place?>>()
+            coEvery { mockPlayerFactory.createVideoPlayer(any(), any(), any(), any(), capture(measured)) } returns
+                PlayerCreation(mockPlayer)
+            val videos = mutableListOf<() -> ChromaHeight.Place?>()
+            every { mockPlayer.setMediaItem(any(), any<Long>()) } answers { videos += measured.captured.value }
+
+            val middle = ChromaHeight.Place.MIDDLE
+            val cases =
+                listOf(
+                    Triple(true, false, middle),
+                    Triple(false, true, middle),
+                    Triple(false, false, middle),
+                    Triple(false, false, middle),
+                    Triple(false, false, null),
+                )
+            for ((directPlay, directStream, place) in cases) {
+                every { mockChromaHeightService.place(any(), any()) } returns place
+                val source =
+                    mediaSource.copy(
+                        supportsDirectPlay = directPlay,
+                        supportsDirectStream = directStream,
+                        supportsTranscoding = true,
+                        transcodingUrl = "/videos/master.m3u8?TranscodeReasons=AudioCodecNotSupported",
+                    )
+                coEvery { mockMediaInfoApi.getPostedPlaybackInfo(any(), any()) } returns
+                    successResponse(PlaybackInfoResponse(mediaSources = listOf(source), playSessionId = playSessionId))
+                createViewModel(Destination.Playback(movie.id, 0L))
+            }
+            Assert.assertEquals(cases.size, videos.size)
+            clearMocks(mockSessionApi)
+
+            // Direct play and direct stream, and a transcode without a measured position, don't ask the server
+            coEvery { mockSessionApi.getSessions(any(), any(), any()) } throws IllegalStateException()
+            Assert.assertEquals(listOf(middle, middle, null), listOf(0, 1, 4).map { videos[it]() })
+            coVerify(exactly = 0) { mockSessionApi.getSessions(any(), any(), any()) }
+
+            for ((video, copied) in videos.subList(2, 4).zip(listOf(true, false))) {
+                coEvery { mockSessionApi.getSessions(any(), any(), any()) } returns successResponse(listOf(session(copied)))
+                Assert.assertEquals(if (copied) middle else null, video())
+            }
         }
 
     @Test
