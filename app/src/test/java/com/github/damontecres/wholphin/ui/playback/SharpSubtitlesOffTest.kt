@@ -15,7 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.preferences.AppPreferencesSerializer
-import com.github.damontecres.wholphin.preferences.ExperimentalPreference
+import com.github.damontecres.wholphin.preferences.CubePreference
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -109,7 +109,7 @@ class SharpSubtitlesOffTest {
     @Test
     fun `only PGS subtitles are wanted, and only with the switch on`() {
         val off = AppPreferencesSerializer().defaultValue
-        val on = ExperimentalPreference.SharpImageSubtitles.setter(ExperimentalPreference.Enable.setter(off, true), true)
+        val on = CubePreference.SharpImageSubtitles.setter(off, true)
 
         fun stream(name: String?) = mockk<MediaStream> { every { codec } returns name }
         val formats = listOf("PGSSUB", "pgssub", "pgs", "DVDSUB", "dvbsub", "subrip", "ass", null)

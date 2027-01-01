@@ -317,7 +317,7 @@ internal fun sharpSubtitlesWanted(
     preferences: AppPreferences,
     stream: MediaStream?,
 ): Boolean =
-    preferences.experimentalPreferences.enabled { sharpImageSubtitles } &&
+    preferences.experimentalPreferences.sharpImageSubtitles &&
         stream?.codec?.lowercase() in setOf(Codec.Subtitle.PGS, Codec.Subtitle.PGSSUB)
 
 /**

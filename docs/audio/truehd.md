@@ -5,9 +5,7 @@ If you hear them in ExoPlayer, try **Pack TrueHD in the app**. This option is
 **off by default** and affects Wholphin FEL only.
 
 1. Enable TrueHD passthrough on a compatible HDMI audio system.
-2. In **Settings → Advanced Settings**, find **More** and turn on
-   **Experimental settings**.
-3. Open **Experimental settings**, turn on **Pack TrueHD in the app** and
+2. In **Settings → Fire TV Cube**, turn on **Pack TrueHD in the app** and
    restart playback.
 
 Wholphin packages the TrueHD stream for HDMI using Kodi’s approach. Atmos

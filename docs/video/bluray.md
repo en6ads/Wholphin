@@ -19,7 +19,7 @@ Wholphin reports VC-1 support to Jellyfin when the decoder is available. It read
 **Experimental and community supported.** Use an MVC MKV and a display that accepts HDMI 3D frame packing. Any receiver or switch in the chain must pass the 3D signal.
 
 1. Enable **Blu-ray 3D (MVC)** in Fire TV AV. Check that the app reports the helper as running.
-2. In Wholphin FEL, open [Experimental settings](../start/settings.md#experimental-settings) and enable **Blu-ray 3D (MVC) frame packing**.
+2. In Wholphin FEL, open [Fire TV Cube](../start/settings.md#fire-tv-cube) and enable **Blu-ray 3D (MVC) frame packing**.
 3. Direct Play the MVC file in ExoPlayer and check that the display enters 3D mode.
 
 [Fire TV AV Blu-ray 3D guide](https://signde.github.io/firetv-passthrough/video/mvc/)

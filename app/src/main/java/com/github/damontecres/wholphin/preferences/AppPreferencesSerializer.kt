@@ -188,11 +188,12 @@ class AppPreferencesSerializer
                                     ExperimentalPreference.PreferDolbyVisionOverHdr10Plus.defaultValue
                                 convertDolbyVisionProfile7 =
                                     ExperimentalPreference.ConvertDolbyVisionProfile7.defaultValue
-                                mvcFramePacking = ExperimentalPreference.MvcFramePacking.defaultValue
-                                mvcUiDepth = ExperimentalPreference.MvcUiDepth.defaultValue.toInt()
-                                truehdMatPacking = ExperimentalPreference.TrueHdMatPacking.defaultValue
-                                sharpImageSubtitles = ExperimentalPreference.SharpImageSubtitles.defaultValue
-                                measureChromaHeight = ExperimentalPreference.MeasureChromaHeight.defaultValue
+                                mvcFramePacking = CubePreference.MvcFramePacking.defaultValue
+                                mvcUiDepth = CubePreference.MvcUiDepth.defaultValue.toInt()
+                                truehdMatPacking = CubePreference.TrueHdMatPacking.defaultValue
+                                sharpImageSubtitles = CubePreference.SharpImageSubtitles.defaultValue
+                                measureChromaHeight = CubePreference.MeasureChromaHeight.defaultValue
+                                cubeSettingsMoved = true
                             }.build()
                 }.build()
 

@@ -8,7 +8,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import com.github.damontecres.wholphin.preferences.AppPreferencesSerializer
-import com.github.damontecres.wholphin.preferences.ExperimentalPreference
+import com.github.damontecres.wholphin.preferences.CubePreference
 import com.github.damontecres.wholphin.preferences.enabled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,14 +45,10 @@ class SharpSubtitlesTest {
         .build()
 
     @Test
-    fun `off until the switch and the settings around it are on`() {
+    fun `off until its own switch is on`() {
         val default = AppPreferencesSerializer().defaultValue
-        assertFalse(default.experimentalPreferences.enabled { sharpImageSubtitles })
-        val on = ExperimentalPreference.SharpImageSubtitles.setter(default, true)
-        assertTrue(ExperimentalPreference.SharpImageSubtitles.getter(on))
-        assertFalse(on.experimentalPreferences.enabled { sharpImageSubtitles })
-        val both = ExperimentalPreference.Enable.setter(on, true)
-        assertTrue(both.experimentalPreferences.enabled { sharpImageSubtitles })
+        assertFalse(CubePreference.SharpImageSubtitles.getter(default))
+        assertTrue(CubePreference.SharpImageSubtitles.getter(CubePreference.SharpImageSubtitles.setter(default, true)))
     }
 
     @Test

@@ -267,6 +267,8 @@ message ExperimentalPreferences {
   // Cube 3 with the 4K chroma position of Fire TV AV: the app measures where the color of a 4K film sits and passes
   // that on instead of the position in the header. Off by default
   bool measure_chroma_height = 17;
+  // The Cube 3 options above (7, 8, 14, 16, 17) no longer depend on enabled: CubeSettingsMigration has run
+  bool cube_settings_moved = 18;
 }
 
 message AppPreferences {

@@ -79,7 +79,7 @@ class ChromaHeightService
         ) = page.start(itemId) { measureNow(itemId, source) }
 
         private fun enabled(preferences: AppPreferences) =
-            preferences.experimentalPreferences.enabled { measureChromaHeight } && FireTvChroma.available()
+            preferences.experimentalPreferences.measureChromaHeight && FireTvChroma.available()
 
         private suspend fun measureNow(
             itemId: UUID,

@@ -22,6 +22,7 @@ import com.github.damontecres.wholphin.data.SeriesTrackChoiceDao
 import com.github.damontecres.wholphin.data.ServerPreferencesDao
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.AppPreferencesSerializer
+import com.github.damontecres.wholphin.preferences.CubeSettingsMigration
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -97,6 +98,7 @@ object DatabaseModule {
                 ReplaceFileCorruptionHandler(
                     produceNewData = { AppPreferences.getDefaultInstance() },
                 ),
+            migrations = listOf(CubeSettingsMigration),
         )
 
     @Provides

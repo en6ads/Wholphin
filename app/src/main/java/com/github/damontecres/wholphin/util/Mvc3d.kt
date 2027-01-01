@@ -56,7 +56,7 @@ import java.util.concurrent.atomic.AtomicReference
  * switches HDMI to frame packing when the session starts and puts the display back when it ends.
  *
  * Any other stream (2D, Dolby Vision, FEL) never comes here and plays as before. Off unless the helper is there
- * and the experimental setting is on ([enabled]).
+ * and the setting is on ([enabled]).
  */
 object Mvc3d {
     /**
@@ -68,8 +68,8 @@ object Mvc3d {
     /** The native player is in this build, and this app may open the helper and the decoder input. */
     fun available(): Boolean = supported && Mvc3dNative.available()
 
-    /** Whether MVC tracks are played in 3D: the helper available and the experimental setting on. */
-    fun enabled(experimental: ExperimentalPreferences): Boolean = experimental.enabled { mvcFramePacking } && available()
+    /** Whether MVC tracks are played in 3D: the helper available and the setting on. */
+    fun enabled(experimental: ExperimentalPreferences): Boolean = experimental.mvcFramePacking && available()
 
     private val before2dHook = AtomicReference<(() -> Unit)?>(null)
 

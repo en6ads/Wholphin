@@ -148,7 +148,7 @@ class PlayerFactory
                             )
                         val mvc3d = Mvc3d.enabled(appPreferences.experimentalPreferences)
                         val trueHdMatPacking =
-                            appPreferences.experimentalPreferences.get { truehdMatPacking } ?: false
+                            appPreferences.experimentalPreferences.truehdMatPacking
                         if (mvc3d) Mvc3d.uiDepthPx = appPreferences.experimentalPreferences.mvcUiDepth
                         Timber.v(
                             "extensions=%s, assPlaybackMode=%s, convertDolbyVisionProfile7=%s, mvc3d=%s, trueHdMatPacking=%s",

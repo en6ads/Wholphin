@@ -12,14 +12,20 @@ For a first test, select **ExoPlayer** and play a known file before enabling any
 
 Keep **Convert Dolby Vision Profile 7 to 8.1** off for native FEL. Conversion produces a single-layer stream. Leave compatibility overrides alone while checking whether Jellyfin offers Direct Play.
 
+## Fire TV Cube
+
+On Cube 3, **Settings → More → Fire TV Cube** holds the options made for that device. All default to off. Enable only the feature you want to test.
+
+- [Pack TrueHD in the app](../audio/truehd.md) can help with brief audio cuts at scene joins.
+- [Sharper image subtitles](../video/subtitles.md) draws PGS subtitles at 4K on compatible builds.
+- [Measure 4K color position](../video/chroma.md#films-with-the-wrong-position-in-the-file) corrects 4K films whose file gives the wrong one, on compatible builds.
+- [Blu-ray 3D (MVC) frame packing](../video/bluray.md#blu-ray-3d) requires a 3D display and the corresponding module helper.
+
+Up to v1.1.2-fel.8 these options were in **Experimental settings**. If that was turned off, they stay off after the update.
+
 ## Experimental settings
 
 In **Advanced Settings**, scroll to **More**, turn on **Experimental settings**, then open that section. Enable only the feature you want to test.
-
-- [Pack TrueHD in the app](../audio/truehd.md) can help with brief audio cuts at scene joins.
-- [Blu-ray 3D (MVC) frame packing](../video/bluray.md#blu-ray-3d) requires a 3D display and the corresponding module helper.
-- [Sharper image subtitles](../video/subtitles.md) draws PGS subtitles at 4K on compatible builds.
-- [Measure 4K color position](../video/chroma.md#films-with-the-wrong-position-in-the-file) corrects 4K films whose file gives the wrong one, on compatible builds.
 
 ## Settings in Fire TV AV
 

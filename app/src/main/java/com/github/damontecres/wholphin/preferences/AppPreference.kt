@@ -1247,6 +1247,9 @@ val basicPreferences =
                     if (BuildConfig.DISCOVER_ENABLED) {
                         add(AppPreference.SeerrIntegration)
                     }
+                    if (CubePreference.available()) {
+                        add(CubePreference.CubeSettings)
+                    }
                     add(AppPreference.AdvancedSettings)
                 },
         ),

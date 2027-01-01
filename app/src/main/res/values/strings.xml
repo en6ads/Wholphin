@@ -415,7 +415,7 @@
     <string name="disable_audio_offload">Disable audio hardware offload</string>
     <string name="disable_audio_offload_summary">Disabling offloading audio decoding may fix playback freezes on some devices</string>
     <string name="truehd_mat_packing">Pack TrueHD in the app</string>
-    <string name="truehd_mat_packing_summary">TrueHD passthrough is packed by the app, as Kodi does, instead of by Fire OS. Handles seamless branching on discs</string>
+    <string name="truehd_mat_packing_summary">Avoids brief sound cuts on some TrueHD discs</string>
     <string name="sharp_image_subtitles">Sharper image subtitles</string>
     <string name="sharp_image_subtitles_summary">Draws PGS subtitles in 4K when the output is 4K</string>
     <string name="measure_chroma_height">Measure 4K color position</string>
@@ -512,7 +512,7 @@
     <string name="convert_dovi_profile_7">Convert Dolby Vision Profile 7 to 8.1</string>
     <string name="convert_dovi_profile_7_summary">Rewrites dual-layer Profile 7 into single-layer Profile 8.1 before the decoder and direct plays it, for devices whose decoder lists Profile 8 but not Profile 7</string>
     <string name="mvc_frame_packing">Blu-ray 3D (MVC) frame packing</string>
-    <string name="mvc_frame_packing_summary">Plays Blu-ray 3D MKVs (H.264 MVC) in 3D with HDMI frame packing through the hardware MVC decoder, using the MVC 3D helper of the Fire TV AV Magisk module (Fire OS PS7718). Needs a 3D display. Changes the HDMI mode during playback</string>
+    <string name="mvc_frame_packing_summary">Plays Blu-ray 3D MKVs in 3D. Needs a 3D display</string>
     <string name="mvc_ui_depth">Blu-ray 3D menu and subtitle depth</string>
     <string name="mvc_ui_depth_at_screen">At the screen</string>
     <string name="mvc_ui_depth_px">%1$d px in front</string>
@@ -894,6 +894,9 @@
     <string name="popularity">Popularity</string>
     <string name="production_status">Production status</string>
     <string name="different_for_hdr">Use different style for HDR</string>
+    <string name="fire_tv_cube" translatable="false">Fire TV Cube</string>
+    <string name="fire_tv_cube_summary">Audio, video and Blu-ray 3D</string>
+    <string name="blu_ray_3d" translatable="false">Blu-ray 3D</string>
     <string name="experimental_settings">Experimental settings</string>
     <string name="confirm_enable_experimental_title">Enable experimental settings?</string>
     <string name="confirm_enable_experimental_body">Experimental settings may be unstable!\n\n These may removed or changed in any release.</string>
