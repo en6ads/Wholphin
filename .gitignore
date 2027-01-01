@@ -66,3 +66,7 @@ app/src/main/jnilibs
 app/src/main/jnilibs/
 scripts/mpv/deps/
 scripts/mpv/prefix/
+
+# Fire TV chroma decoder dependencies and optional debug library
+/.build/firetv-chroma/
+/app/src/firetvDebug/jniLibs/

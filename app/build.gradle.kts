@@ -229,6 +229,19 @@ androidComponents {
     }
     onVariants(selector().withBuildType("release")) { variant ->
         if (variant.flavorName != "firetv") return@onVariants
+        val chroma =
+            tasks.register<BuildFiretvChromaTask>("buildFiretvReleaseChroma") {
+                val script = rootProject.file("scripts/build-firetv-chroma.sh")
+                inputs.file(script)
+                inputs.files(rootProject.fileTree("native/chroma") { include("*.c", "*.h", "CMakeLists.txt") })
+                listOf("ANDROID_NDK_HOME", "FFMPEG_SOURCE_DIR", "DAV1D_SOURCE_DIR").forEach { key ->
+                    inputs.property(key, providers.environmentVariable(key).orElse(""))
+                }
+                commandLine("bash", script.absolutePath)
+                doFirst { environment("CHROMA_JNI_DIR", jniLibs.get().asFile.absolutePath) }
+            }
+        checkNotNull(variant.sources.jniLibs).addGeneratedSourceDirectory(chroma, BuildFiretvChromaTask::jniLibs)
+
         val verify =
             tasks.register<VerifyFiretvNativeLibrariesTask>("verifyFiretvReleaseNativeLibraries") {
                 apkFolder.set(variant.artifacts.get(SingleArtifact.APK))
@@ -238,11 +251,12 @@ androidComponents {
     }
 }
 
-/**
- * Fails when a Fire TV release's ARMv7 APKs (the armeabi-v7a split and the universal APK, the ones the Cube 3
- * installs) lack the Blu-ray 3D library. scripts/build-firetv-mvc3d.sh builds it into the gitignored jniLibs;
- * Gradle does not, and without it MVC films play in 2D.
- */
+abstract class BuildFiretvChromaTask : Exec() {
+    @get:OutputDirectory
+    abstract val jniLibs: DirectoryProperty
+}
+
+/** Check the final ARMv7 split and universal APKs that the Cube 3 can install. */
 abstract class VerifyFiretvNativeLibrariesTask : DefaultTask() {
     @get:InputFiles
     abstract val apkFolder: DirectoryProperty
@@ -252,7 +266,11 @@ abstract class VerifyFiretvNativeLibrariesTask : DefaultTask() {
 
     @TaskAction
     fun verify() {
-        val library = "lib/armeabi-v7a/libwholphinmvc3d.so"
+        val libraries =
+            mapOf(
+                "lib/armeabi-v7a/libwholphinmvc3d.so" to "run scripts/build-firetv-mvc3d.sh first",
+                "lib/armeabi-v7a/libwholphinchroma.so" to "check buildFiretvReleaseChroma and JNI packaging",
+            )
         val apks =
             builtArtifactsLoader.get().load(apkFolder.get())
                 ?: throw GradleException("No APKs in ${apkFolder.get()}")
@@ -263,13 +281,13 @@ abstract class VerifyFiretvNativeLibrariesTask : DefaultTask() {
         if (armv7.isEmpty()) throw GradleException("No armeabi-v7a APK in ${apkFolder.get()}")
         armv7.forEach { apk ->
             ZipFile(apk.outputFile).use { zip ->
-                if (zip.getEntry(library) == null) {
-                    throw GradleException(
-                        "${File(apk.outputFile).name} lacks $library: run scripts/build-firetv-mvc3d.sh first",
-                    )
+                libraries.forEach { (library, hint) ->
+                    if (zip.getEntry(library) == null) {
+                        throw GradleException("${File(apk.outputFile).name} lacks $library: $hint")
+                    }
+                    logger.lifecycle("${File(apk.outputFile).name}: $library")
                 }
             }
-            logger.lifecycle("${File(apk.outputFile).name}: $library")
         }
     }
 }

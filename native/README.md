@@ -37,8 +37,11 @@ open (`KeyFrameReader`), `native/chroma` decodes them in software and compares c
 replaced, and only at 4K. For AV1 a measured middle is ignored: chroma-from-luma prediction averages the brightness of both
 lines, so compression alone can produce it. The video decoder and the module are not involved in measuring.
 
-`scripts/build-firetv-chroma.sh` builds the library with FFmpeg 9.0’s HEVC decoder (LGPL) and dav1d 1.6.0 for AV1 (BSD). It
-needs NDK r28c, CMake, Meson, Ninja and Git. Without the library the option is not shown. The measuring part has a test of its own:
+Fire TV release builds include `libwholphinchroma.so` automatically. For a Fire TV debug build, run
+`./scripts/build-firetv-chroma.sh` before `./gradlew :app:assembleFiretvDebug` to include it.
+Wholphin hides **Measure 4K color position** when the library is absent.
+
+Run the measurement test on the build host with these commands.
 
 ```sh
 cd native/chroma/tests
@@ -104,20 +107,26 @@ history. Before publishing, verify that the version code increases
 and the APK follows `Wholphin-FEL-<tag>-armeabi-v7a.apk`. The updater matches
 the release tag and ABI in the filename.
 
-Build the native libraries before the release APK; Gradle packages their
-gitignored output but does not build them:
+Set `ANDROID_NDK_HOME` and `LIBDOVI_DIR` as described under **Development build**.
+Install CMake, Make, Meson, Ninja and Git. Build the FEL and Blu-ray 3D libraries
+before running Gradle.
 
 ```sh
 ./scripts/build-firetv-fel.sh
 bash scripts/build-firetv-mvc3d.sh
-bash scripts/build-firetv-chroma.sh
 ./gradlew :app:assembleFiretvRelease
 ```
 
-Add `scripts/build-firetv-audio.sh` (below) for the FFmpeg audio extension.
-`assembleFiretvRelease` fails if an ARMv7 APK (the `armeabi-v7a` split or the
-universal APK) lacks `lib/armeabi-v7a/libwholphinmvc3d.so`, the Blu-ray 3D
-library (`native/mvc3d/README.md`).
+For the optional FFmpeg audio extension, run `scripts/build-firetv-audio.sh` before Gradle.
+
+Gradle runs `buildFiretvReleaseChroma` before packaging the Fire TV release.
+The first build fetches pinned revisions of FFmpeg 9.0 (LGPL, HEVC decoder only)
+and dav1d 1.6.0 (BSD, AV1) under `.build/firetv-chroma/`. To use existing Git
+checkouts at those revisions, set `FFMPEG_SOURCE_DIR` and `DAV1D_SOURCE_DIR`.
+
+`assembleFiretvRelease` checks both the `armeabi-v7a` split and the universal APK.
+The build fails if either APK lacks `libwholphinchroma.so` or `libwholphinmvc3d.so`
+under `lib/armeabi-v7a/`.
 
 ## HDMI audio on Cube 3
 

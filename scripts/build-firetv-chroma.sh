@@ -9,7 +9,11 @@ repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 build_root="${CHROMA_BUILD_ROOT:-$repo_dir/.build/firetv-chroma}"
 ffmpeg_dir="${FFMPEG_SOURCE_DIR:-$build_root/ffmpeg}"
 dav1d_dir="${DAV1D_SOURCE_DIR:-$build_root/dav1d}"
-output_dir="$repo_dir/app/src/main/jniLibs/armeabi-v7a"
+# Gradle provides the release variant's generated JNI directory. A manual build is for Fire TV debug only.
+output_dir="${CHROMA_JNI_DIR:-$repo_dir/app/src/firetvDebug/jniLibs}/armeabi-v7a"
+for tool in cmake meson ninja make git; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool on PATH for the chroma build" >&2; exit 1; }
+done
 toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64/bin"
 if [ ! -d "$ffmpeg_dir/.git" ]; then
     git clone --depth 1 --branch n9.0 https://github.com/FFmpeg/FFmpeg.git "$ffmpeg_dir"
@@ -51,5 +55,4 @@ cmake -S "$repo_dir/native/chroma" -B "$build_root/native" \
     -DDECODERS_DIR="$build_root/install"
 cmake --build "$build_root/native" --parallel "${CHROMA_BUILD_JOBS:-4}"
 cp "$build_root/native/libwholphinchroma.so" "$output_dir/"
-# The normal Gradle build packages this generated library. It is gitignored.
-printf '%s\n' 'Chroma position library ready. Build with ./gradlew :app:assembleFiretvDebug'
+printf 'Chroma position library ready in %s\n' "$output_dir"
