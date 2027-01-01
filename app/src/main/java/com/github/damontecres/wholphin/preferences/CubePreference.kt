@@ -97,40 +97,35 @@ object CubePreference {
         )
 }
 
-val cubePreferences =
-    buildList {
-        add(
-            PreferenceGroup(
-                title = R.string.audio,
-                preferences = listOf(CubePreference.TrueHdMatPacking),
-            ),
-        )
-        add(
-            PreferenceGroup(
-                title = R.string.video,
-                preferences =
-                    buildList {
-                        add(CubePreference.SharpImageSubtitles)
-                        if (ChromaHeightDecoder.available()) add(CubePreference.MeasureChromaHeight)
-                    },
-            ),
-        )
-        if (Mvc3d.available()) {
-            add(
-                PreferenceGroup(
-                    title = R.string.blu_ray_3d,
-                    preferences = listOf(CubePreference.MvcFramePacking),
-                    conditionalPreferences =
-                        listOf(
-                            ConditionalPreferences(
-                                condition = { it.experimentalPreferences.mvcFramePacking },
-                                preferences = listOf(CubePreference.MvcUiDepth),
-                            ),
-                        ),
+val cubePreferences = cubePreferences(chromaHeight = ChromaHeightDecoder.available(), mvc3d = Mvc3d.available())
+
+/** [chromaHeight], [mvc3d]: the color position can be measured, and the 3D helper runs, on this device. */
+internal fun cubePreferences(
+    chromaHeight: Boolean,
+    mvc3d: Boolean,
+): List<PreferenceGroup<AppPreferences>> =
+    listOf(
+        PreferenceGroup(
+            title = R.string.audio,
+            preferences = listOf(CubePreference.TrueHdMatPacking),
+        ),
+        PreferenceGroup(
+            title = R.string.video,
+            preferences =
+                listOfNotNull(
+                    CubePreference.SharpImageSubtitles,
+                    CubePreference.MeasureChromaHeight.takeIf { chromaHeight },
+                    CubePreference.MvcFramePacking.takeIf { mvc3d },
                 ),
-            )
-        }
-    }
+            conditionalPreferences =
+                listOf(
+                    ConditionalPreferences(
+                        condition = { mvc3d && it.experimentalPreferences.mvcFramePacking },
+                        preferences = listOf(CubePreference.MvcUiDepth),
+                    ),
+                ),
+        ),
+    )
 
 /**
  * Runs once, before anything reads the settings. [ExperimentalPreference.Enable] used to switch the

@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.preferences
 
 import androidx.datastore.core.DataStoreFactory
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.preferences.PreferenceGroup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -120,12 +121,37 @@ class CubePreferenceTest {
         assertTrue(CubePreference.available())
     }
 
+    /** The settings the menu shows with [prefs], without the group titles. */
+    private fun shown(
+        groups: List<PreferenceGroup<AppPreferences>>,
+        prefs: AppPreferences,
+    ) = groups.flatMap { group ->
+        group.preferences + group.conditionalPreferences.filter { it.condition(prefs) }.flatMap { it.preferences }
+    }
+
+    @Test
+    fun `3D is a video setting, and its depth shows right below it while it is on`() {
+        val off = AppPreferencesSerializer().defaultValue
+        val on = CubePreference.MvcFramePacking.setter(off, true)
+        val groups = cubePreferences(chromaHeight = true, mvc3d = true)
+        assertEquals(listOf(R.string.audio, R.string.video), groups.map { it.title })
+        assertEquals(switches, shown(groups, off))
+        assertEquals(switches + CubePreference.MvcUiDepth, shown(groups, on))
+    }
+
+    @Test
+    fun `without the helper there is no 3D setting, also if 3D was left on`() {
+        val on = CubePreference.MvcFramePacking.setter(AppPreferencesSerializer().defaultValue, true)
+        val expected = listOf(CubePreference.TrueHdMatPacking, CubePreference.SharpImageSubtitles)
+        assertEquals(expected, shown(cubePreferences(chromaHeight = false, mvc3d = false), on))
+    }
+
     @Test
     fun `each setting is in one menu only`() {
         fun all(groups: List<PreferenceGroup<AppPreferences>>) =
             groups.flatMap { group -> group.preferences + group.conditionalPreferences.flatMap { it.preferences } }
-        val cube = all(cubePreferences)
-        assertTrue(cube.containsAll(listOf(CubePreference.TrueHdMatPacking, CubePreference.SharpImageSubtitles)))
-        assertEquals(emptySet<Any>(), all(experimentalPreferences).toSet() intersect (switches + CubePreference.MvcUiDepth).toSet())
+        val cube = all(cubePreferences(chromaHeight = true, mvc3d = true))
+        assertEquals(switches + CubePreference.MvcUiDepth, cube)
+        assertEquals(emptySet<Any>(), all(experimentalPreferences).toSet() intersect cube.toSet())
     }
 }

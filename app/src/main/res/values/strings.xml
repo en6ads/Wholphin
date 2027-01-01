@@ -896,7 +896,6 @@
     <string name="different_for_hdr">Use different style for HDR</string>
     <string name="fire_tv_cube" translatable="false">Fire TV Cube</string>
     <string name="fire_tv_cube_summary">Audio and video options</string>
-    <string name="blu_ray_3d" translatable="false">Blu-ray 3D</string>
     <string name="experimental_settings">Experimental settings</string>
     <string name="confirm_enable_experimental_title">Enable experimental settings?</string>
     <string name="confirm_enable_experimental_body">Experimental settings may be unstable!\n\n These may removed or changed in any release.</string>
