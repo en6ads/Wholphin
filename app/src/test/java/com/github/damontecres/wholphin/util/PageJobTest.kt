@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package com.github.damontecres.wholphin.util
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.UUID
@@ -82,5 +84,32 @@ class PageJobTest {
             }
             delay(100)
             assertEquals(listOf("done"), events)
+        }
+
+    /** Decoding a picture can't be interrupted, so cancelled work goes on for a while. The third request cancels the one that waits for it. */
+    @Test
+    fun workThatEndsSlowlyIsWaitedForByEveryNextOne() =
+        runTest {
+            val job = PageJob(backgroundScope)
+            var running = 0
+            val pages = List(4) { UUID(0, it.toLong()) }
+            for ((n, page) in pages.withIndex()) {
+                job.open(page)
+                job.start(page) {
+                    running++
+                    assertEquals("work at the same time", 1, running)
+                    events += "$n starts"
+                    try {
+                        if (n < pages.lastIndex) awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) { delay(1000) }
+                        running--
+                        events += "$n ends"
+                    }
+                }
+                runCurrent()
+            }
+            delay(5000)
+            assertEquals(listOf("0 starts", "0 ends", "3 starts", "3 ends"), events)
         }
 }

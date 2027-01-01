@@ -2,6 +2,9 @@
 package com.github.damontecres.wholphin.util
 
 import com.github.damontecres.wholphin.services.ChromaHeightService
+import io.mockk.every
+import io.mockk.mockk
+import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -9,7 +12,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.UUID
 import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
@@ -153,8 +158,59 @@ class ChromaHeightTest {
     }
 
     @Test
+    fun aFilmThatTakesTooMuchLoadingIsGivenUp() {
+        val curves = film(0.5, 0.01, 4)
+        val some = curves.take(3).fold(ChromaHeightService.Record()) { record, curve -> record.with(curve) }
+        val nearly = checkNotNull(ChromaHeightService.Record.parse(some.loaded(ChromaHeightService.MOST_BYTES - 1).toString()))
+        assertEquals(ChromaHeightService.MOST_BYTES - 1, nearly.bytes)
+        assertEquals(false, nearly.done)
+        assertEquals("kept with the next picture", nearly.bytes, nearly.with(null).with(curves.last()).bytes)
+        val given = checkNotNull(ChromaHeightService.Record.parse(nearly.loaded(ChromaHeightService.MOST_BYTES).toString()))
+        assertTrue(given.done && given.curves.isEmpty())
+        assertNull(given.place)
+    }
+
+    @Test
+    fun aRecordBelongsToOneFileOfOneServer() {
+        val preferences = RuntimeEnvironment.getApplication().getSharedPreferences("test", 0)
+        val store = ChromaHeightService.Store(preferences)
+        val server = UUID(0, 1)
+        val film = mockk<MediaSourceInfo>()
+
+        fun film(
+            id: String = "film",
+            size: Long? = 1000,
+            eTag: String? = "a",
+        ) = film.also {
+            every { it.id } returns id
+            every { it.size } returns size
+            every { it.eTag } returns eTag
+        }
+
+        fun place(server: UUID) = store.load(server, film)?.place
+
+        store.save(server, film(), ChromaHeightService.Record(place = ChromaHeight.Place.MIDDLE))
+        assertEquals(ChromaHeight.Place.MIDDLE, place(server))
+        assertNull("the same path on another server", place(UUID(0, 2)))
+        film(id = "other")
+        assertNull(place(server))
+        for (changed in listOf<() -> Unit>({ film(size = 1001) }, { film(eTag = "b") }, { film(eTag = null) }, { film(size = null) })) {
+            changed()
+            assertNull("the file was replaced", place(server))
+        }
+
+        // The new file takes the place of the old one, and it works without an ETag too
+        store.save(server, film(eTag = null), ChromaHeightService.Record(place = ChromaHeight.Place.UPPER_LINE))
+        assertEquals(ChromaHeight.Place.UPPER_LINE, place(server))
+        film()
+        assertNull(place(server))
+        assertEquals(1, preferences.all.size)
+    }
+
+    @Test
     fun damagedAndOlderRecordsAreIgnored() {
-        for (text in listOf("", "2", "1;8;MIDDLE;", "2;8;ELSEWHERE;", "2;x;;", "2;8;;AAAA")) {
+        assertEquals(ChromaHeight.Place.MIDDLE, ChromaHeightService.Record.parse("3;8;MIDDLE;5;")?.place)
+        for (text in listOf("", "3", "2;8;MIDDLE;", "2;8;MIDDLE;5;", "3;8;ELSEWHERE;5;", "3;x;;5;", "3;8;;x;", "3;8;;5;AAAA")) {
             assertNull(text, ChromaHeightService.Record.parse(text))
         }
     }

@@ -4,6 +4,8 @@ package com.github.damontecres.wholphin.util
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 /**
@@ -15,6 +17,9 @@ internal class PageJob(
 ) {
     private var page: UUID? = null
     private var job: Job? = null
+
+    /** Held until the work has really ended. Cancelled work can still take a while, and who waits for it can be cancelled too. */
+    private val working = Mutex()
 
     @Synchronized
     fun open(id: UUID) {
@@ -35,12 +40,7 @@ internal class PageJob(
         block: suspend () -> Unit,
     ) {
         if (page != id) return
-        val previous = job
-        previous?.cancel()
-        job =
-            scope.launch {
-                previous?.join()
-                block()
-            }
+        job?.cancel()
+        job = scope.launch { working.withLock { block() } }
     }
 }

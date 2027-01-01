@@ -2,6 +2,7 @@
 package com.github.damontecres.wholphin.services
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Base64
 import androidx.annotation.OptIn
 import androidx.core.content.edit
@@ -10,8 +11,8 @@ import androidx.datastore.core.DataStore
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.extractor.DefaultExtractorsFactory
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.enabled
 import com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient
@@ -22,6 +23,7 @@ import com.github.damontecres.wholphin.util.ChromaSps
 import com.github.damontecres.wholphin.util.FireTvChroma
 import com.github.damontecres.wholphin.util.KeyFrameReader
 import com.github.damontecres.wholphin.util.PageJob
+import com.github.damontecres.wholphin.util.PieceDataSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -51,17 +53,19 @@ class ChromaHeightService
         @param:ApplicationContext private val context: Context,
         @param:AuthOkHttpClient private val authOkHttpClient: OkHttpClient,
         private val api: ApiClient,
+        private val serverRepository: ServerRepository,
         @IoCoroutineScope scope: CoroutineScope,
         private val preferences: DataStore<AppPreferences>,
     ) {
-        private val store by lazy { context.getSharedPreferences("chroma_height", Context.MODE_PRIVATE) }
+        private val store by lazy { Store(context.getSharedPreferences("chroma_height", Context.MODE_PRIVATE)) }
+        private val server get() = serverRepository.currentServer?.id
         private val page = PageJob(scope)
 
         /** What was measured for this file, if the option is on. */
         fun place(
             source: MediaSourceInfo,
             preferences: AppPreferences,
-        ): ChromaHeight.Place? = if (enabled(preferences)) load(source)?.place else null
+        ): ChromaHeight.Place? = if (enabled(preferences)) server?.let { store.load(it, source) }?.place else null
 
         fun open(itemId: UUID) = page.open(itemId)
 
@@ -82,8 +86,11 @@ class ChromaHeightService
             source: MediaSourceInfo,
         ) {
             if (!suitable(source) || !enabled(preferences.data.first()) || !ChromaHeightDecoder.available()) return
-            var record = load(source) ?: Record()
+            val server = server ?: return
+            var record = store.load(server, source) ?: Record()
             if (record.done) return
+            val before = record.bytes
+            val pieces = PieceDataSource(authOkHttpClient, MOST_BYTES - before)
             val url =
                 api.videoApi.getVideoStreamUrl(
                     itemId = itemId,
@@ -94,7 +101,7 @@ class ChromaHeightService
             try {
                 runInterruptible {
                     KeyFrameReader(
-                        OkHttpDataSource.Factory(authOkHttpClient).createDataSource(),
+                        pieces,
                         url.toUri(),
                         DefaultExtractorsFactory(),
                     ).use { file ->
@@ -105,21 +112,22 @@ class ChromaHeightService
                             ChromaHeight.location(declared, ChromaHeight.Place.MIDDLE) ==
                             ChromaHeight.location(declared, ChromaHeight.Place.UPPER_LINE)
                         ) {
-                            save(source, Record(taken = MOST_PICTURES))
+                            store.save(server, source, Record(taken = MOST_PICTURES))
                             return@use
                         }
                         val av1 = format.sampleMimeType == MimeTypes.VIDEO_AV1
                         while (!record.done) {
                             val frame = file.read((ChromaHeight.position(record.taken) * file.durationUs).toLong())
                             val curve = frame?.let { ChromaHeightDecoder.curve(av1, header, it) }
-                            record = record.with(curve)
-                            save(source, record)
+                            record = record.with(curve).loaded(before + pieces.loaded)
+                            store.save(server, source, record)
                             Timber.d("Color position: picture %d, %d bytes, usable: %s", record.taken, frame?.size, curve != null)
                         }
                         Timber.i(
-                            "Color position: %s after %d pictures, %s, header %s",
+                            "Color position: %s after %d pictures and %d bytes, %s, header %s",
                             record.place ?: "not certain",
                             record.taken,
+                            record.bytes,
                             ChromaHeight.height(record.curves),
                             declared,
                         )
@@ -127,7 +135,8 @@ class ChromaHeightService
                 }
             } catch (ex: Exception) {
                 // Reading that is interrupted fails in many ways. What was measured so far is kept.
-                Timber.i("Color position: stopped after %d pictures", record.taken)
+                if (pieces.loaded > 0) store.save(server, source, record.loaded(before + pieces.loaded))
+                Timber.i("Color position: stopped after %d pictures and %d bytes", record.taken, before + pieces.loaded)
                 currentCoroutineContext().ensureActive()
                 Timber.w(ex, "Color position: could not read the film")
             }
@@ -139,38 +148,69 @@ class ChromaHeightService
                 video.codec?.lowercase() in setOf("hevc", "av1") && (video.width ?: 0) in 3200..4096
         }
 
-        private fun key(source: MediaSourceInfo) = "${source.id}:${source.size}"
+        /**
+         * One record for each film of a server. Two servers can use the same id, because it is made from the path. The
+         * record belongs to the file it was made from: another size or ETag (Jellyfin makes it from the file's date) is
+         * another file.
+         */
+        internal class Store(
+            private val preferences: SharedPreferences,
+        ) {
+            fun load(
+                server: UUID,
+                source: MediaSourceInfo,
+            ): Record? {
+                val file = file(source)
+                return preferences
+                    .getString(key(server, source), null)
+                    ?.takeIf { it.startsWith(file) }
+                    ?.let { Record.parse(it.substring(file.length)) }
+            }
 
-        private fun load(source: MediaSourceInfo) = store.getString(key(source), null)?.let(Record::parse)
+            fun save(
+                server: UUID,
+                source: MediaSourceInfo,
+                record: Record,
+            ) = preferences.edit { putString(key(server, source), file(source) + record) }
 
-        private fun save(
-            source: MediaSourceInfo,
-            record: Record,
-        ) = store.edit { putString(key(source), record.toString()) }
+            private fun key(
+                server: UUID,
+                source: MediaSourceInfo,
+            ) = "$server:${source.id}"
+
+            private fun file(source: MediaSourceInfo) = "${source.size}:${source.eTag.orEmpty()}|"
+        }
 
         /**
-         * What is known about a file: the number of pictures looked at, and the curves of those that could tell. Once
-         * the film is done only the result is stored.
+         * What is known about a file: the number of pictures looked at, the curves of those that could tell, and how much
+         * was loaded for it. Once the film is done only the result is stored.
          */
         internal class Record(
             val taken: Int = 0,
             val curves: List<FloatArray> = emptyList(),
             val place: ChromaHeight.Place? = null,
+            val bytes: Long = 0,
         ) {
             /** A black and white film has nothing to go by. It shows in the first pictures: not one of them can tell. */
-            val done get() = place != null || taken >= MOST_PICTURES || (curves.isEmpty() && taken >= ChromaHeight.LEAST_PICTURES)
+            val done
+                get() =
+                    place != null || taken >= MOST_PICTURES || bytes >= MOST_BYTES ||
+                        (curves.isEmpty() && taken >= ChromaHeight.LEAST_PICTURES)
 
             fun with(curve: FloatArray?): Record {
-                if (curve == null || ChromaHeight.isRepeated(curve, curves)) return Record(taken + 1, curves, place)
+                if (curve == null || ChromaHeight.isRepeated(curve, curves)) return Record(taken + 1, curves, place, bytes)
                 val all = curves + curve
-                return Record(taken + 1, all, ChromaHeight.place(all))
+                return Record(taken + 1, all, ChromaHeight.place(all), bytes)
             }
+
+            fun loaded(bytes: Long) = Record(taken, curves, place, bytes)
 
             override fun toString(): String {
                 val stored = if (done) emptyList() else curves
-                val bytes = ByteBuffer.allocate(stored.size * CURVE_BYTES)
-                stored.forEach { curve -> curve.forEach(bytes::putFloat) }
-                return listOf(VERSION, taken, place?.name.orEmpty(), Base64.encodeToString(bytes.array(), Base64.NO_WRAP)).joinToString(";")
+                val all = ByteBuffer.allocate(stored.size * CURVE_BYTES)
+                stored.forEach { curve -> curve.forEach(all::putFloat) }
+                val data = Base64.encodeToString(all.array(), Base64.NO_WRAP)
+                return listOf(VERSION, taken, place?.name.orEmpty(), bytes, data).joinToString(";")
             }
 
             companion object {
@@ -178,21 +218,24 @@ class ChromaHeightService
 
                 fun parse(text: String): Record? =
                     runCatching {
-                        val (version, taken, place, data) = text.split(';')
+                        val (version, taken, place, loaded, data) = text.split(';')
                         check(version.toInt() == VERSION)
                         val bytes = ByteBuffer.wrap(Base64.decode(data, Base64.NO_WRAP))
                         check(bytes.remaining() % CURVE_BYTES == 0)
                         val curves = List(bytes.remaining() / CURVE_BYTES) { FloatArray(ChromaHeight.HEIGHTS) { bytes.getFloat() } }
-                        Record(taken.toInt(), curves, if (place.isEmpty()) null else ChromaHeight.Place.valueOf(place))
+                        Record(taken.toInt(), curves, if (place.isEmpty()) null else ChromaHeight.Place.valueOf(place), loaded.toLong())
                     }.getOrNull()
             }
         }
 
         companion object {
             /** Counts up when the measuring changes, so that everything is measured again. */
-            private const val VERSION = 2
+            private const val VERSION = 3
 
             /** Of the films that are not certain after 32 pictures, half are after 48 and three quarters after 96. */
             const val MOST_PICTURES = 96
+
+            /** For one film, over all visits. 96 pictures of a UHD disc take 40 to 130 MB. */
+            const val MOST_BYTES = 256L shl 20
         }
     }
