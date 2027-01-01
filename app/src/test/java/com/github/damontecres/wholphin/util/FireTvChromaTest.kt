@@ -69,18 +69,32 @@ class FireTvChromaTest {
     fun asksToSwitchOffTheColorFilterOnlyForOriginal4k() {
         for (location in listOf(0, 1, 2, 3, 4, 5, ChromaSps.UNSPECIFIED)) {
             // HDR10 and SDR, Dolby Vision, profile 7 with its second layer
-            assertEquals(listOf(18, 2), FireTvChroma.modes(3840, 2160, location, 2, true))
-            assertEquals(if (location in 2..5) listOf(16, 0) else listOf(16), FireTvChroma.modes(3840, 2160, location, 0, true))
-            assertEquals(if (location in 2..5) listOf(20, 4) else listOf(16), FireTvChroma.modes(3840, 1600, location, 4, true))
+            assertEquals(listOf(18, 2), FireTvChroma.modes(3840, 2160, location, 2) { true })
+            assertEquals(if (location in 2..5) listOf(16, 0) else listOf(16), FireTvChroma.modes(3840, 2160, location, 0) { true })
+            assertEquals(if (location in 2..5) listOf(20, 4) else listOf(16), FireTvChroma.modes(3840, 1600, location, 4) { true })
             // Compressed again by the server, and 1080p: as before
-            assertEquals(listOf(2), FireTvChroma.modes(3840, 2160, location, 2, false))
-            assertEquals(if (location in 2..5) listOf(0) else emptyList(), FireTvChroma.modes(3840, 2160, location, 0, false))
-            assertEquals(if (location in 2..5) emptyList() else listOf(2), FireTvChroma.modes(1920, 1080, location, 2, true))
+            assertEquals(listOf(2), FireTvChroma.modes(3840, 2160, location, 2) { false })
+            assertEquals(if (location in 2..5) listOf(0) else emptyList(), FireTvChroma.modes(3840, 2160, location, 0) { false })
+            assertEquals(if (location in 2..5) emptyList() else listOf(2), FireTvChroma.modes(1920, 1080, location, 2) { true })
         }
         // Without a known color position only the filter is left to ask for
-        assertEquals(listOf(16), FireTvChroma.modes(3840, 2160, null, 2, true))
-        assertEquals(emptyList<Int>(), FireTvChroma.modes(3840, 2160, null, 2, false))
-        assertEquals(emptyList<Int>(), FireTvChroma.modes(1920, 1080, null, 2, true))
+        assertEquals(listOf(16), FireTvChroma.modes(3840, 2160, null, 2) { true })
+        assertEquals(emptyList<Int>(), FireTvChroma.modes(3840, 2160, null, 2) { false })
+        assertEquals(emptyList<Int>(), FireTvChroma.modes(1920, 1080, null, 2) { true })
+    }
+
+    // Finding out if it is the original video can take a question to the server
+    @Test
+    fun asksForTheOriginalVideoOnlyAt4k() {
+        var asked = 0
+        val original = {
+            asked++
+            true
+        }
+        FireTvChroma.modes(1920, 1080, ChromaSps.UNSPECIFIED, 2, original)
+        assertEquals(0, asked)
+        FireTvChroma.modes(3840, 2160, ChromaSps.UNSPECIFIED, 2, original)
+        assertEquals(1, asked)
     }
 
     @Test

@@ -109,7 +109,7 @@ class PlayerFactory
             backend: PlayerBackend,
             appPreferences: AppPreferences,
             nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
-            originalVideo: StateFlow<Boolean> = MutableStateFlow(false),
+            originalVideo: StateFlow<() -> Boolean> = MutableStateFlow({ false }),
         ): PlayerCreation {
             val prefs = appPreferences.playbackPreferences
             withContext(WholphinDispatchers.Main) {
@@ -379,7 +379,7 @@ class WholphinRenderersFactory(
     private val nativeP7Track: MutableStateFlow<NativeP7Track?> = MutableStateFlow(null),
     private val mvc3d: Boolean = false,
     private val trueHdMatPacking: Boolean = false,
-    private val originalVideo: StateFlow<Boolean> = MutableStateFlow(false),
+    private val originalVideo: StateFlow<() -> Boolean> = MutableStateFlow({ false }),
 ) : DefaultRenderersFactory(context) {
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
         val delegate = super.getCodecAdapterFactory()
@@ -493,7 +493,7 @@ class WholphinRenderersFactory(
             MediaCodecVideoRenderer
                 .Builder(context)
                 .setCodecAdapterFactory(
-                    FireTvChroma(FireTvFelCodecAdapterFactory(videoCodecAdapterFactory, nativeP7Track)) { originalVideo.value }.let {
+                    FireTvChroma(FireTvFelCodecAdapterFactory(videoCodecAdapterFactory, nativeP7Track)) { originalVideo.value() }.let {
                         if (mvc3d) Mvc3dCodecAdapterFactory(context, it) else it
                     },
                 ).setMediaCodecSelector(mediaCodecSelector)
@@ -513,7 +513,7 @@ class WholphinRenderersFactory(
         out.add(
             when {
                 mvc3d -> Mvc3dVideoRenderer(videoRendererBuilder, nativeFel)
-                nativeFel -> FireTvVideoRenderer(videoRendererBuilder, nativeFel)
+                nativeFel || FireTvChroma.available() -> FireTvVideoRenderer(videoRendererBuilder, nativeFel)
                 else -> videoRendererBuilder.build()
             },
         )

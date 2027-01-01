@@ -36,10 +36,9 @@ internal class FireTvChroma(
                 !dv -> BYPASS
                 else -> 0
             }
-        val original = originalVideo()
         val adapter = delegate.createAdapter(configuration)
         if (loc != null) {
-            val session = open(f, loc, mode, original) ?: return adapter
+            val session = open(f, loc, mode) ?: return adapter
             return SessionAdapter(adapter, session)
         }
 
@@ -58,7 +57,7 @@ internal class FireTvChroma(
                 if (pending && size > 0) {
                     pending = false
                     val location = runCatching { ChromaSps.inBand(getInputBuffer(index), offset, size, f.sampleMimeType) }.getOrNull()
-                    session = open(f, location, mode, original)
+                    session = open(f, location, mode)
                 }
                 super.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
             }
@@ -83,10 +82,9 @@ internal class FireTvChroma(
         f: Format,
         location: Int?,
         mode: Int,
-        original: Boolean,
     ): FileDescriptor? {
         if (Build.VERSION.SDK_INT < 27) return null
-        val modes = modes(f.width, f.height, location, mode, original)
+        val modes = modes(f.width, f.height, location, mode, originalVideo)
         if (modes.isEmpty()) return null
         return runCatching {
             val flags = OsConstants.O_WRONLY or OsConstants.O_CLOEXEC or OsConstants.O_NOFOLLOW
@@ -111,9 +109,11 @@ internal class FireTvChroma(
         private val device = File("/dev/ftav_chroma")
 
         fun eligible(f: Format): Boolean =
-            Build.MODEL == "AFTGAZL" && f.drmInitData == null &&
-                inScope(f.sampleMimeType, f.width, f.height) &&
-                !Mvc3d.isMvc(f) && device.canWrite() &&
+            f.drmInitData == null && inScope(f.sampleMimeType, f.width, f.height) && !Mvc3d.isMvc(f) && available()
+
+        /** The module takes requests: it is there only while one of its options for this is on. */
+        fun available(): Boolean =
+            Build.MODEL == "AFTGAZL" && device.canWrite() &&
                 runCatching { OsConstants.S_ISCHR(Os.lstat(device.path).st_mode) }.getOrDefault(false)
 
         /** 1080p with its cropped and narrower sizes, but not 720p. */
@@ -152,18 +152,19 @@ internal class FireTvChroma(
 
         /**
          * What to ask the module for, in order. At 4K Fire OS smooths small differences in color, film grain included.
-         * That helps a compressed stream, so only a video played as it was stored asks to go without. A module that
-         * does not know the filter yet refuses the whole request: the second one leaves it out.
+         * That helps a compressed stream, so only a video played as it was stored asks to go without. Finding that
+         * out can take a question to the server, so [original] is only called at 4K. A module that does not know the
+         * filter yet refuses the whole request: the second one leaves it out.
          */
         fun modes(
             width: Int,
             height: Int,
             location: Int?,
             mode: Int,
-            original: Boolean,
+            original: () -> Boolean,
         ): List<Int> {
             val asked = mode.takeIf { location != null && allowed(width, height, location, mode) }
-            val filter = if (original && !isHd(width, height)) (asked ?: 0) or COLOR_FILTER else null
+            val filter = if (!isHd(width, height) && original()) (asked ?: 0) or COLOR_FILTER else null
             return listOfNotNull(filter, asked)
         }
 

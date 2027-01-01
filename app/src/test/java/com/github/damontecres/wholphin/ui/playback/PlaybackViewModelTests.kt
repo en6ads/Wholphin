@@ -44,6 +44,7 @@ import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
 import com.github.damontecres.wholphin.util.reset
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -61,19 +62,25 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.mediaSegmentApi
+import org.jellyfin.sdk.api.client.extensions.sessionApi
 import org.jellyfin.sdk.api.client.extensions.videoApi
 import org.jellyfin.sdk.api.operations.LibraryApi
 import org.jellyfin.sdk.api.operations.MediaInfoApi
 import org.jellyfin.sdk.api.operations.MediaSegmentApi
+import org.jellyfin.sdk.api.operations.SessionApi
 import org.jellyfin.sdk.api.operations.VideoApi
 import org.jellyfin.sdk.model.DeviceInfo
 import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.HardwareAccelerationType
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaSegmentDtoQueryResult
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
+import org.jellyfin.sdk.model.api.SessionInfoDto
+import org.jellyfin.sdk.model.api.TranscodeReason
+import org.jellyfin.sdk.model.api.TranscodingInfo
 import org.jellyfin.sdk.model.extensions.inWholeTicks
 import org.jellyfin.sdk.model.extensions.ticks
 import org.junit.After
@@ -113,6 +120,7 @@ class PlaybackViewModelTests {
     private val mockMediaInfoApi = mockk<MediaInfoApi>()
     private val mockVideosApi = mockk<VideoApi>()
     private val mockMediaSegmentsApi = mockk<MediaSegmentApi>()
+    private val mockSessionApi = mockk<SessionApi>()
     private val mockPlayer = mockk<Player>(relaxed = true)
 
     fun create(destination: Destination): PlaybackViewModel =
@@ -337,32 +345,59 @@ class PlaybackViewModelTests {
         }
 
     @Test
-    fun `Only a transcode is not the original video`() =
+    fun `Original video unless the server changes it`() =
         runTest(testDispatcher) {
             setupPreferences { cinemaMode = false }
             coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
-            every { mockApi.createUrl(any()) } returns videoStreamUrl
-            val original = slot<StateFlow<Boolean>>()
+            every { mockApi.sessionApi } returns mockSessionApi
+            every { mockApi.createUrl(any()) } answers { "http://localhost:8096" + firstArg<String>() }
+            val original = slot<StateFlow<() -> Boolean>>()
             coEvery { mockPlayerFactory.createVideoPlayer(any(), any(), any(), capture(original)) } returns
                 PlayerCreation(mockPlayer)
-            // Known by the time the player gets the video
-            val seen = mutableListOf<Boolean>()
-            every { mockPlayer.setMediaItem(any(), any<Long>()) } answers { seen += original.captured.value }
+            // What the player can ask by the time it gets the video
+            val videos = mutableListOf<() -> Boolean>()
+            every { mockPlayer.setMediaItem(any(), any<Long>()) } answers { videos += original.captured.value }
 
-            for ((directPlay, directStream) in listOf(true to false, false to true, false to false)) {
+            val methods = listOf(true to false, false to true, false to false, false to false)
+            for ((directPlay, directStream) in methods) {
                 val source =
                     mediaSource.copy(
                         supportsDirectPlay = directPlay,
                         supportsDirectStream = directStream,
                         supportsTranscoding = true,
-                        transcodingUrl = "/videos/master.m3u8",
+                        transcodingUrl = "/videos/master.m3u8?TranscodeReasons=AudioCodecNotSupported",
                     )
                 coEvery { mockMediaInfoApi.getPostedPlaybackInfo(any(), any()) } returns
                     successResponse(PlaybackInfoResponse(mediaSources = listOf(source), playSessionId = playSessionId))
                 createViewModel(Destination.Playback(movie.id, 0L))
             }
+            Assert.assertEquals(methods.size, videos.size)
 
-            Assert.assertEquals(listOf(true, true, false), seen)
+            // Forget what the debug overlay asked
+            clearMocks(mockSessionApi)
+
+            // Direct play and direct stream don't need the server's answer
+            coEvery { mockSessionApi.getSessions(any(), any(), any()) } throws IllegalStateException()
+            Assert.assertEquals(listOf(true, true), videos.take(2).map { it() })
+            coVerify(exactly = 0) { mockSessionApi.getSessions(any(), any(), any()) }
+
+            // A transcode asks once, and only when the decoder is made
+            for ((video, copied) in videos.drop(2).zip(listOf(true, false))) {
+                coEvery { mockSessionApi.getSessions(any(), any(), any()) } returns successResponse(listOf(session(copied)))
+                Assert.assertEquals(listOf(copied, copied), List(2) { video() })
+            }
+            coVerify(exactly = 2) { mockSessionApi.getSessions(any(), any(), any()) }
+        }
+
+    private fun session(videoCopied: Boolean): SessionInfoDto =
+        mockk {
+            every { transcodingInfo } returns
+                TranscodingInfo(
+                    isAudioDirect = false,
+                    isVideoDirect = videoCopied,
+                    hardwareAccelerationType = HardwareAccelerationType.NONE,
+                    transcodeReasons = listOf(TranscodeReason.AUDIO_CODEC_NOT_SUPPORTED),
+                )
         }
 
     @Test

@@ -81,6 +81,7 @@ import com.github.damontecres.wholphin.util.Mvc3dDiagnostics
 import com.github.damontecres.wholphin.util.NativeP7Track
 import com.github.damontecres.wholphin.util.PlaybackItemState
 import com.github.damontecres.wholphin.util.TrackActivityPlaybackListener
+import com.github.damontecres.wholphin.util.VideoCopy
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.checkForSupport
 import com.github.damontecres.wholphin.util.mpv.mpvDeviceProfile
@@ -279,7 +280,7 @@ class PlaybackViewModel
                 }
 
                 val nativeP7Track = MutableStateFlow<NativeP7Track?>(null)
-                val originalVideo = MutableStateFlow(false)
+                val originalVideo = MutableStateFlow<() -> Boolean>({ false })
                 val playerCreation =
                     playerFactory.createVideoPlayer(
                         playerBackend,
@@ -909,7 +910,9 @@ class PlaybackViewModel
                                 currentPlayback = playback,
                             )
                         }
-                        currentPlayer.value?.originalVideo?.value = transcodeType != PlayMethod.TRANSCODE
+                        // The same for the whole playback: a seek starts the server again with the same URL
+                        val originalVideo by lazy { transcodeType != PlayMethod.TRANSCODE || serverCopiesVideo(mediaUrl) }
+                        currentPlayer.value?.originalVideo?.value = { originalVideo }
                         player.setMediaItem(
                             mediaItem,
                             positionMs,
@@ -1362,6 +1365,17 @@ class PlaybackViewModel
                 }
             }
         }
+
+        /** Called on the player's own thread when it makes the decoder. By then the server has settled it. */
+        private fun serverCopiesVideo(transcodingUrl: String): Boolean =
+            runBlocking {
+                VideoCopy.isCopied(transcodingUrl) {
+                    api.sessionApi
+                        .getSessions(deviceId = deviceInfo.id)
+                        .content
+                        .firstNotNullOfOrNull { it.transcodingInfo }
+                }
+            }.also { Timber.i("The server copies the video: %s", it) }
 
         private fun listenForTranscodeReason(): Job =
             viewModelScope.launchIO {

@@ -47,8 +47,8 @@ data class PlayerInstance(
     val backend: PlayerBackend,
     val assHandler: AssHandler?,
     val nativeP7Track: StateFlow<NativeP7Track?>,
-    /** The video is played as it was stored, not compressed again by the server */
-    val originalVideo: MutableStateFlow<Boolean>,
+    /** Is the video played as it was stored, not compressed again by the server? Call it when its decoder is made, not earlier */
+    val originalVideo: MutableStateFlow<() -> Boolean>,
 )
 
 data class MediaSegmentState(
