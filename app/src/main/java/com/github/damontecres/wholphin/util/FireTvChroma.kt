@@ -4,6 +4,7 @@
 package com.github.damontecres.wholphin.util
 
 import android.os.Build
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import androidx.annotation.OptIn
@@ -18,6 +19,7 @@ import java.io.FileDescriptor
 /** One decoder owns the hint. The kernel also releases it if Android kills the process. */
 internal class FireTvChroma(
     private val delegate: MediaCodecAdapter.Factory,
+    private val originalVideo: () -> Boolean = { false },
 ) : MediaCodecAdapter.Factory {
     override fun createAdapter(configuration: MediaCodecAdapter.Configuration): MediaCodecAdapter {
         val f = configuration.format
@@ -55,7 +57,7 @@ internal class FireTvChroma(
                 if (pending && size > 0) {
                     pending = false
                     val location = runCatching { ChromaSps.inBand(getInputBuffer(index), offset, size, f.sampleMimeType) }.getOrNull()
-                    if (location != null) session = open(f, location, mode)
+                    session = open(f, location, mode)
                 }
                 super.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
             }
@@ -78,27 +80,20 @@ internal class FireTvChroma(
 
     private fun open(
         f: Format,
-        location: Int,
+        location: Int?,
         mode: Int,
     ): FileDescriptor? {
         if (Build.VERSION.SDK_INT < 27) return null
-        if (!allowed(f.width, f.height, location, mode)) return null
-        val request =
-            byteArrayOf(
-                1,
-                location.toByte(),
-                mode.toByte(),
-                0,
-                f.width.toByte(),
-                (f.width shr 8).toByte(),
-                f.height.toByte(),
-                (f.height shr 8).toByte(),
-            )
+        val modes = modes(f.width, f.height, location, mode, originalVideo)
+        if (modes.isEmpty()) return null
         return runCatching {
             val flags = OsConstants.O_WRONLY or OsConstants.O_CLOEXEC or OsConstants.O_NOFOLLOW
             val file = Os.open(device.path, flags, 0)
             try {
-                check(Os.write(file, request, 0, request.size) == request.size)
+                firstKnown(modes) {
+                    val request = request(f.width, f.height, location, it)
+                    check(Os.write(file, request, 0, request.size) == request.size)
+                }
                 file
             } catch (failure: Throwable) {
                 Os.close(file)
@@ -110,12 +105,15 @@ internal class FireTvChroma(
     companion object {
         private const val BYPASS = 2
         private const val EL = 4
+        private const val COLOR_FILTER = 16
         private val device = File("/dev/ftav_chroma")
 
         fun eligible(f: Format): Boolean =
-            Build.MODEL == "AFTGAZL" && f.drmInitData == null &&
-                inScope(f.sampleMimeType, f.width, f.height) &&
-                !Mvc3d.isMvc(f) && device.canWrite() &&
+            f.drmInitData == null && inScope(f.sampleMimeType, f.width, f.height) && !Mvc3d.isMvc(f) && available()
+
+        /** The module takes requests: it is there only while one of its options for this is on. */
+        fun available(): Boolean =
+            Build.MODEL == "AFTGAZL" && device.canWrite() &&
                 runCatching { OsConstants.S_ISCHR(Os.lstat(device.path).st_mode) }.getOrDefault(false)
 
         /** 1080p with its cropped and narrower sizes, but not 720p. */
@@ -151,5 +149,54 @@ internal class FireTvChroma(
             location: Int,
             mode: Int,
         ): Boolean = if (isHd(width, height)) mode == BYPASS && location !in 2..5 else mode == BYPASS || location in 2..5
+
+        /**
+         * What to ask the module for, in order. At 4K Fire OS smooths small differences in color, film grain included.
+         * That helps a compressed stream, so only a video played as it was stored asks to go without. Finding that
+         * out can take a question to the server, so [original] is only called at 4K. A module that does not know the
+         * filter yet refuses the whole request: the second one leaves it out.
+         */
+        fun modes(
+            width: Int,
+            height: Int,
+            location: Int?,
+            mode: Int,
+            original: () -> Boolean,
+        ): List<Int> {
+            val asked = mode.takeIf { location != null && allowed(width, height, location, mode) }
+            val filter = if (!isHd(width, height) && original()) (asked ?: 0) or COLOR_FILTER else null
+            return listOfNotNull(filter, asked)
+        }
+
+        fun request(
+            width: Int,
+            height: Int,
+            location: Int?,
+            mode: Int,
+        ): ByteArray =
+            byteArrayOf(
+                1,
+                (location ?: ChromaSps.UNSPECIFIED).toByte(),
+                mode.toByte(),
+                0,
+                width.toByte(),
+                (width shr 8).toByte(),
+                height.toByte(),
+                (height shr 8).toByte(),
+            )
+
+        /** Goes on to the next one only after EINVAL: any other refusal is not about the filter. */
+        fun firstKnown(
+            modes: List<Int>,
+            write: (Int) -> Unit,
+        ) {
+            for (mode in modes) {
+                try {
+                    return write(mode)
+                } catch (refused: ErrnoException) {
+                    if (refused.errno != OsConstants.EINVAL || mode == modes.last()) throw refused
+                }
+            }
+        }
     }
 }

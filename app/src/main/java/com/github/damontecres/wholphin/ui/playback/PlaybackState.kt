@@ -12,6 +12,7 @@ import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.NativeP7Track
 import io.github.peerless2012.ass.media.AssHandler
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 
@@ -46,6 +47,8 @@ data class PlayerInstance(
     val backend: PlayerBackend,
     val assHandler: AssHandler?,
     val nativeP7Track: StateFlow<NativeP7Track?>,
+    /** Is the video played as it was stored, not compressed again by the server? Call it when its decoder is made, not earlier */
+    val originalVideo: MutableStateFlow<() -> Boolean>,
 )
 
 data class MediaSegmentState(
